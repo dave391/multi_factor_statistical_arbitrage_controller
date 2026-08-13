@@ -1,0 +1,166 @@
+# Multi-Factor Statistical Arbitrage controller configuration.
+#
+# FILE ROLE
+# This file contains strategy, risk, execution, and instrument-mapping settings.
+# It is loaded by the V2 script launcher in conf/scripts/conf_v2_multi_factor_statistical_arbitrage.yml.
+#
+# FIRST START
+# 1. Connect the selected account in Hummingbot:
+#      connect gate_io_perpetual
+#    or:
+#      connect bitget_perpetual
+# 2. Select one of the venue profiles below.
+# 3. Set dry_run: true for a no-order validation run.
+# 4. Preload the versioned Binance research cache from the repository root:
+#      docker compose run --rm hummingbot \
+#        /opt/conda/envs/hummingbot/bin/python \
+#        -m controllers.generic.multi_factor_statistical_arbitrage.bootstrap \
+#        --state-db-path data/multi_factor_statistical_arbitrage_gate_state.sqlite \
+#        --universe-version binance-usdt-perpetual-v1
+#    The preload path must exactly match state_db_path below. Use
+#    data/multi_factor_statistical_arbitrage_bitget_state.sqlite when selecting the Bitget profile.
+# 5. Start Hummingbot with:
+#      start --v2 conf_v2_multi_factor_statistical_arbitrage.yml
+#
+# VERIFIED VENUE PROFILES (public contract metadata checked 2026-08-12)
+#
+# Gate USDT perpetuals (active profile below):
+#   id: multi-factor-statistical-arbitrage-gate
+#   execution_connector: gate_io_perpetual
+#   execution_mapping_version: gate-usdt-perpetual-2026-08-12
+#   position_mode: HEDGE
+#   opening_execution_strategy: LIMIT_MAKER
+#   state_db_path: data/multi_factor_statistical_arbitrage_gate_state.sqlite
+#   Connector capabilities: LIMIT, LIMIT_MAKER, MARKET; ONEWAY, HEDGE.
+#
+# Bitget USDT perpetuals (change the six fields shown here):
+#   id: multi-factor-statistical-arbitrage-bitget
+#   execution_connector: bitget_perpetual
+#   execution_mapping_version: bitget-usdt-perpetual-2026-08-12
+#   position_mode: HEDGE
+#   opening_execution_strategy: LIMIT
+#   state_db_path: data/multi_factor_statistical_arbitrage_bitget_state.sqlite
+#   Connector capabilities: LIMIT, MARKET; ONEWAY, HEDGE.
+#
+# The 40 mappings below were found active in both public contract catalogs. Both
+# Hummingbot connectors normalize native symbols (BTCUSDT / BTC_USDT) to BTC-USDT.
+# Their live trading rules already convert native contract size into base-asset
+# amount, so contract_multiplier remains 1 for these linear USDT contracts.
+# Keep a separate state database per venue: it contains research data, sleeve
+# state, targets, mapping metadata, fills, and risk watermarks.
+id: multi-factor-statistical-arbitrage-gate
+controller_type: generic
+controller_name: multi_factor_statistical_arbitrage_controller
+total_amount_quote: '800'
+manual_kill_switch: false
+initial_positions: []
+
+execution_connector: gate_io_perpetual
+execution_mapping_version: gate-usdt-perpetual-2026-08-12
+quote_asset: USDT
+dry_run: false
+leverage: 1
+position_mode: HEDGE
+configure_position_mode: true
+configure_leverage: true
+
+# Each row explicitly maps a Binance signal contract to the economically
+# equivalent execution contract. Contract listings can change after the
+# verification date: revalidate metadata before live deployment and increment
+# execution_mapping_version whenever this list changes. Never infer prefixed-token
+# equivalence (for example TOKEN versus 1000TOKEN) without an explicit mapping.
+symbol_mappings:
+  - {canonical_base: BTC,    signal_symbol: BTCUSDT,    execution_trading_pair: BTC-USDT,    contract_multiplier: 1}
+  - {canonical_base: ETH,    signal_symbol: ETHUSDT,    execution_trading_pair: ETH-USDT,    contract_multiplier: 1}
+  - {canonical_base: SOL,    signal_symbol: SOLUSDT,    execution_trading_pair: SOL-USDT,    contract_multiplier: 1}
+  - {canonical_base: XRP,    signal_symbol: XRPUSDT,    execution_trading_pair: XRP-USDT,    contract_multiplier: 1}
+  - {canonical_base: DOGE,   signal_symbol: DOGEUSDT,   execution_trading_pair: DOGE-USDT,   contract_multiplier: 1}
+  - {canonical_base: ADA,    signal_symbol: ADAUSDT,    execution_trading_pair: ADA-USDT,    contract_multiplier: 1}
+  - {canonical_base: AVAX,   signal_symbol: AVAXUSDT,   execution_trading_pair: AVAX-USDT,   contract_multiplier: 1}
+  - {canonical_base: LINK,   signal_symbol: LINKUSDT,   execution_trading_pair: LINK-USDT,   contract_multiplier: 1}
+  - {canonical_base: DOT,    signal_symbol: DOTUSDT,    execution_trading_pair: DOT-USDT,    contract_multiplier: 1}
+  - {canonical_base: LTC,    signal_symbol: LTCUSDT,    execution_trading_pair: LTC-USDT,    contract_multiplier: 1}
+  - {canonical_base: BCH,    signal_symbol: BCHUSDT,    execution_trading_pair: BCH-USDT,    contract_multiplier: 1}
+  - {canonical_base: TRX,    signal_symbol: TRXUSDT,    execution_trading_pair: TRX-USDT,    contract_multiplier: 1}
+  - {canonical_base: ETC,    signal_symbol: ETCUSDT,    execution_trading_pair: ETC-USDT,    contract_multiplier: 1}
+  - {canonical_base: FIL,    signal_symbol: FILUSDT,    execution_trading_pair: FIL-USDT,    contract_multiplier: 1}
+  - {canonical_base: ATOM,   signal_symbol: ATOMUSDT,   execution_trading_pair: ATOM-USDT,   contract_multiplier: 1}
+  - {canonical_base: UNI,    signal_symbol: UNIUSDT,    execution_trading_pair: UNI-USDT,    contract_multiplier: 1}
+  - {canonical_base: AAVE,   signal_symbol: AAVEUSDT,   execution_trading_pair: AAVE-USDT,   contract_multiplier: 1}
+  - {canonical_base: NEAR,   signal_symbol: NEARUSDT,   execution_trading_pair: NEAR-USDT,   contract_multiplier: 1}
+  - {canonical_base: APT,    signal_symbol: APTUSDT,    execution_trading_pair: APT-USDT,    contract_multiplier: 1}
+  - {canonical_base: ARB,    signal_symbol: ARBUSDT,    execution_trading_pair: ARB-USDT,    contract_multiplier: 1}
+  - {canonical_base: OP,     signal_symbol: OPUSDT,     execution_trading_pair: OP-USDT,     contract_multiplier: 1}
+  - {canonical_base: SUI,    signal_symbol: SUIUSDT,    execution_trading_pair: SUI-USDT,    contract_multiplier: 1}
+  - {canonical_base: FET,    signal_symbol: FETUSDT,    execution_trading_pair: FET-USDT,    contract_multiplier: 1}
+  - {canonical_base: INJ,    signal_symbol: INJUSDT,    execution_trading_pair: INJ-USDT,    contract_multiplier: 1}
+  - {canonical_base: SEI,    signal_symbol: SEIUSDT,    execution_trading_pair: SEI-USDT,    contract_multiplier: 1}
+  - {canonical_base: TIA,    signal_symbol: TIAUSDT,    execution_trading_pair: TIA-USDT,    contract_multiplier: 1}
+  - {canonical_base: RUNE,   signal_symbol: RUNEUSDT,   execution_trading_pair: RUNE-USDT,   contract_multiplier: 1}
+  - {canonical_base: ALGO,   signal_symbol: ALGOUSDT,   execution_trading_pair: ALGO-USDT,   contract_multiplier: 1}
+  - {canonical_base: XLM,    signal_symbol: XLMUSDT,    execution_trading_pair: XLM-USDT,    contract_multiplier: 1}
+  - {canonical_base: CRV,    signal_symbol: CRVUSDT,    execution_trading_pair: CRV-USDT,    contract_multiplier: 1}
+  - {canonical_base: LDO,    signal_symbol: LDOUSDT,    execution_trading_pair: LDO-USDT,    contract_multiplier: 1}
+  - {canonical_base: DYDX,   signal_symbol: DYDXUSDT,   execution_trading_pair: DYDX-USDT,   contract_multiplier: 1}
+  - {canonical_base: ENA,    signal_symbol: ENAUSDT,    execution_trading_pair: ENA-USDT,    contract_multiplier: 1}
+  - {canonical_base: RENDER, signal_symbol: RENDERUSDT, execution_trading_pair: RENDER-USDT, contract_multiplier: 1}
+  - {canonical_base: TAO,    signal_symbol: TAOUSDT,    execution_trading_pair: TAO-USDT,    contract_multiplier: 1}
+  - {canonical_base: BNB,    signal_symbol: BNBUSDT,    execution_trading_pair: BNB-USDT,    contract_multiplier: 1}
+  - {canonical_base: WLD,    signal_symbol: WLDUSDT,    execution_trading_pair: WLD-USDT,    contract_multiplier: 1}
+  - {canonical_base: GALA,   signal_symbol: GALAUSDT,   execution_trading_pair: GALA-USDT,   contract_multiplier: 1}
+  - {canonical_base: SAND,   signal_symbol: SANDUSDT,   execution_trading_pair: SAND-USDT,   contract_multiplier: 1}
+  - {canonical_base: MANA,   signal_symbol: MANAUSDT,   execution_trading_pair: MANA-USDT,   contract_multiplier: 1}
+
+# Fixed Multi-Factor Statistical Arbitrage research parameters.
+pca_window_hours: 960
+pca_refit_hours: 24
+pca_factors: 5
+winsor_quantile: 0.01
+funding_window_hours: 72
+min_history_hours: 2160
+min_dollar_volume_usd: 5000000
+min_universe: 30
+half_life_min_hours: 2
+half_life_max_hours: 120
+beta_window_hours: 480
+beta_min_observations: 160
+research_symbols: []
+research_universe_version: binance-usdt-perpetual-v1
+require_preloaded_research_cache: true
+
+# Four independently rebalanced sleeves are averaged into one target book.
+gross: 1.0
+beta_max_leg_ratio: 2.0
+score_cap_multiple: 2.0
+sleeves:
+  - {name: A, n_per_side: 8,  band: 2.5, rebalance_hours: 12, rebalance_offset_hours: 0}
+  - {name: B, n_per_side: 12, band: 2.5, rebalance_hours: 12, rebalance_offset_hours: 0}
+  - {name: C, n_per_side: 8,  band: 2.0, rebalance_hours: 24, rebalance_offset_hours: 0}
+  - {name: D, n_per_side: 12, band: 2.0, rebalance_hours: 24, rebalance_offset_hours: 0}
+
+# Account-level risk controls.
+drawdown_derisk_pct: 8.0
+drawdown_derisk_factor: 0.5
+max_symbol_weight_pct: 10.0
+max_gross_pct: 100.0
+min_free_collateral_pct: 30.0
+max_order_notional_usd: 100.0
+kill_switch_drawdown_pct: 15.0
+reset_kill_switch: false
+
+# Limit orders follow the top of book for 60 seconds. Remaining balanced deltas
+# then use a bounded market fallback; risk-reducing exits are always aggressive.
+max_signal_age_seconds: 120
+limit_refresh_seconds: 2
+limit_reprice_threshold_bps: 0.5
+limit_price_offset_bps: 0.0
+opening_execution_strategy: LIMIT_MAKER
+opening_execution_deadline_seconds: 60
+opening_market_fallback: true
+max_market_fallback_attempts: 3
+max_pair_imbalance_notional_usd: 5.0
+execution_book_staleness_seconds: 10
+
+state_db_path: data/multi_factor_statistical_arbitrage_gate_state.sqlite
+data_request_timeout_seconds: 20.0
+data_request_concurrency: 30
