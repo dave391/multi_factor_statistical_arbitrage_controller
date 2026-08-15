@@ -120,6 +120,18 @@ The suite covers market-data boundaries, mapping generation and transitions,
 signal calculations, portfolio construction, state persistence, execution
 staging, and exit-only reconciliation.
 
+## Gate backtest results
+
+The Gate backtest from 2024-01-01 through 2026-07-31 reported:
+
+- CAGR: **+27.9%**
+- Sharpe ratio: **1.37** (annualized risk-adjusted return)
+- Maximum drawdown: **14.9%** (peak-to-trough decline)
+- Beta vs BTC: **0.037** (directional market sensitivity)
+
+These results are not a forecast. Execution prices, fees, funding, liquidity,
+and fills may differ in live trading.
+
 ## Execution behavior
 
 At each closed UTC hour the controller updates the Binance cache, checks 90-day

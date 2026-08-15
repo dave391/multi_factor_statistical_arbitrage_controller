@@ -82,7 +82,12 @@ same hourly close is idempotent across callbacks and restarts.
 
 ## Backtest scope
 
-The reference Binance USDT-M backtest from 2024-01-01 through 2026-07-31 reported
-23.68% CAGR, 1.21 Sharpe, and 14.32% maximum drawdown under a synthetic cost of
-4 bps per side. These results are not a forecast. Execution prices, fees, funding,
-liquidity, and fills depend on the selected execution venue.
+The Gate backtest from 2024-01-01 through 2026-07-31 reported:
+
+- CAGR: **+27.9%**
+- Sharpe ratio: **1.37** (annualized risk-adjusted return)
+- Maximum drawdown: **14.9%** (peak-to-trough decline)
+- Beta vs BTC: **0.037** (directional market sensitivity)
+
+These results are not a forecast. Execution prices, fees, funding, liquidity,
+and fills may differ in live trading.
