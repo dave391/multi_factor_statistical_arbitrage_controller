@@ -7,14 +7,14 @@ from controllers.generic.multi_factor_statistical_arbitrage.portfolio import (
     aggregate_sleeves,
     apply_portfolio_limits,
     build_sleeve_target,
-    c8_alpha_score,
+    multi_factor_alpha_score,
     rebalance_due,
 )
 
 
 class PortfolioTests(unittest.TestCase):
     def test_score_sign_is_preserved(self):
-        score = c8_alpha_score(
+        score = multi_factor_alpha_score(
             pd.Series({"LONG": -2.0, "SHORT": 2.0}),
             pd.Series({"LONG": 12.0, "SHORT": 12.0}),
             12,
@@ -84,6 +84,21 @@ class PortfolioTests(unittest.TestCase):
         self.assertEqual([], state.held_long_symbols)
         self.assertEqual([], state.held_short_symbols)
         self.assertEqual({}, state.theoretical_weights_by_symbol)
+
+    def test_thirty_research_names_and_twenty_executable_names_build_reduced_symmetric_book(self):
+        research_symbols = [f"S{i:02d}" for i in range(30)]
+        executable_symbols = research_symbols[:20]
+        scores = pd.Series(range(-15, 15), index=research_symbols, dtype=float)
+        beta = pd.Series(1.0, index=research_symbols)
+        state = SleeveState(name="T")
+        spec = SleeveSpec(name="T", n_per_side=12, band=2.5, rebalance_hours=12)
+
+        weights = build_sleeve_target(spec, state, scores, beta, executable_symbols)
+
+        self.assertEqual(10, len(state.held_long_symbols))
+        self.assertEqual(10, len(state.held_short_symbols))
+        self.assertEqual(set(executable_symbols), set(weights))
+        self.assertAlmostEqual(1.0, sum(abs(value) for value in weights.values()), places=10)
 
     def test_aggregate_and_limits(self):
         one = SleeveState(name="A", theoretical_weights_by_symbol={"A": 0.6, "B": -0.4})

@@ -1,53 +1,30 @@
 # Multi-Factor Statistical Arbitrage controller configuration.
 #
 # FILE ROLE
-# This file contains strategy, risk, execution, and instrument-mapping settings.
+# This file contains strategy, risk, execution, and a versioned Gate mapping snapshot.
 # It is loaded by the V2 script launcher in conf/scripts/conf_v2_multi_factor_statistical_arbitrage.yml.
 #
 # FIRST START
-# 1. Connect the selected account in Hummingbot:
+# 1. Connect the Gate account in Hummingbot:
 #      connect gate_io_perpetual
-#    or:
-#      connect bitget_perpetual
-# 2. Select one of the venue profiles below.
-# 3. Set dry_run: true for a no-order validation run.
-# 4. Preload the versioned Binance research cache from the repository root:
+# 2. Set dry_run: true for a no-order validation run.
+# 3. Preload the versioned Binance research cache from the repository root:
 #      docker compose run --rm hummingbot \
 #        /opt/conda/envs/hummingbot/bin/python \
 #        -m controllers.generic.multi_factor_statistical_arbitrage.bootstrap \
 #        --state-db-path data/multi_factor_statistical_arbitrage_gate_state.sqlite \
 #        --universe-version binance-usdt-perpetual-v1
-#    The preload path must exactly match state_db_path below. Use
-#    data/multi_factor_statistical_arbitrage_bitget_state.sqlite when selecting the Bitget profile.
-# 5. Start Hummingbot with:
+#    The preload path must exactly match state_db_path below.
+# 4. Start Hummingbot with:
 #      start --v2 conf_v2_multi_factor_statistical_arbitrage.yml
 #
-# VERIFIED VENUE PROFILES (public contract metadata checked 2026-08-12)
-#
-# Gate USDT perpetuals (active profile below):
-#   id: multi-factor-statistical-arbitrage-gate
-#   execution_connector: gate_io_perpetual
-#   execution_mapping_version: gate-usdt-perpetual-2026-08-12
-#   position_mode: HEDGE
-#   opening_execution_strategy: LIMIT_MAKER
-#   state_db_path: data/multi_factor_statistical_arbitrage_gate_state.sqlite
-#   Connector capabilities: LIMIT, LIMIT_MAKER, MARKET; ONEWAY, HEDGE.
-#
-# Bitget USDT perpetuals (change the six fields shown here):
-#   id: multi-factor-statistical-arbitrage-bitget
-#   execution_connector: bitget_perpetual
-#   execution_mapping_version: bitget-usdt-perpetual-2026-08-12
-#   position_mode: HEDGE
-#   opening_execution_strategy: LIMIT
-#   state_db_path: data/multi_factor_statistical_arbitrage_bitget_state.sqlite
-#   Connector capabilities: LIMIT, MARKET; ONEWAY, HEDGE.
-#
-# The 40 mappings below were found active in both public contract catalogs. Both
-# Hummingbot connectors normalize native symbols (BTCUSDT / BTC_USDT) to BTC-USDT.
-# Their live trading rules already convert native contract size into base-asset
-# amount, so contract_multiplier remains 1 for these linear USDT contracts.
-# Keep a separate state database per venue: it contains research data, sleeve
-# state, targets, mapping metadata, fills, and risk watermarks.
+# This supplied mapping is a deterministic snapshot of exact-base matches between
+# active Binance USDT-M perpetuals and active, non-pre-market Gate USDT perpetuals.
+# It is not a research whitelist: Binance history and liquidity determine the
+# research universe independently. The optional generator documented in README.md
+# can rebuild this snapshot before a future deployment. Applying a regenerated
+# snapshot requires a controlled restart because Hummingbot initializes markets
+# before starting the controller.
 id: multi-factor-statistical-arbitrage-gate
 controller_type: generic
 controller_name: multi_factor_statistical_arbitrage_controller
@@ -56,7 +33,8 @@ manual_kill_switch: false
 initial_positions: []
 
 execution_connector: gate_io_perpetual
-execution_mapping_version: gate-usdt-perpetual-2026-08-12
+execution_mapping_version: gate-dynamic-2026-08-14-2fa1086bfe22
+execution_mapping_hash: 2fa1086bfe220fd3879e0729164310594f83e715a6e8536fb6b81c99fed2f577
 quote_asset: USDT
 dry_run: false
 leverage: 1
@@ -65,51 +43,506 @@ configure_position_mode: true
 configure_leverage: true
 
 # Each row explicitly maps a Binance signal contract to the economically
-# equivalent execution contract. Contract listings can change after the
-# verification date: revalidate metadata before live deployment and increment
-# execution_mapping_version whenever this list changes. Never infer prefixed-token
-# equivalence (for example TOKEN versus 1000TOKEN) without an explicit mapping.
+# equivalent execution contract as of the versioned snapshot above. Never infer
+# prefixed-token equivalence (for example TOKEN versus 1000TOKEN) without an
+# explicit, reviewed economic mapping.
 symbol_mappings:
-  - {canonical_base: BTC,    signal_symbol: BTCUSDT,    execution_trading_pair: BTC-USDT,    contract_multiplier: 1}
-  - {canonical_base: ETH,    signal_symbol: ETHUSDT,    execution_trading_pair: ETH-USDT,    contract_multiplier: 1}
-  - {canonical_base: SOL,    signal_symbol: SOLUSDT,    execution_trading_pair: SOL-USDT,    contract_multiplier: 1}
-  - {canonical_base: XRP,    signal_symbol: XRPUSDT,    execution_trading_pair: XRP-USDT,    contract_multiplier: 1}
-  - {canonical_base: DOGE,   signal_symbol: DOGEUSDT,   execution_trading_pair: DOGE-USDT,   contract_multiplier: 1}
-  - {canonical_base: ADA,    signal_symbol: ADAUSDT,    execution_trading_pair: ADA-USDT,    contract_multiplier: 1}
-  - {canonical_base: AVAX,   signal_symbol: AVAXUSDT,   execution_trading_pair: AVAX-USDT,   contract_multiplier: 1}
-  - {canonical_base: LINK,   signal_symbol: LINKUSDT,   execution_trading_pair: LINK-USDT,   contract_multiplier: 1}
-  - {canonical_base: DOT,    signal_symbol: DOTUSDT,    execution_trading_pair: DOT-USDT,    contract_multiplier: 1}
-  - {canonical_base: LTC,    signal_symbol: LTCUSDT,    execution_trading_pair: LTC-USDT,    contract_multiplier: 1}
-  - {canonical_base: BCH,    signal_symbol: BCHUSDT,    execution_trading_pair: BCH-USDT,    contract_multiplier: 1}
-  - {canonical_base: TRX,    signal_symbol: TRXUSDT,    execution_trading_pair: TRX-USDT,    contract_multiplier: 1}
-  - {canonical_base: ETC,    signal_symbol: ETCUSDT,    execution_trading_pair: ETC-USDT,    contract_multiplier: 1}
-  - {canonical_base: FIL,    signal_symbol: FILUSDT,    execution_trading_pair: FIL-USDT,    contract_multiplier: 1}
-  - {canonical_base: ATOM,   signal_symbol: ATOMUSDT,   execution_trading_pair: ATOM-USDT,   contract_multiplier: 1}
-  - {canonical_base: UNI,    signal_symbol: UNIUSDT,    execution_trading_pair: UNI-USDT,    contract_multiplier: 1}
-  - {canonical_base: AAVE,   signal_symbol: AAVEUSDT,   execution_trading_pair: AAVE-USDT,   contract_multiplier: 1}
-  - {canonical_base: NEAR,   signal_symbol: NEARUSDT,   execution_trading_pair: NEAR-USDT,   contract_multiplier: 1}
-  - {canonical_base: APT,    signal_symbol: APTUSDT,    execution_trading_pair: APT-USDT,    contract_multiplier: 1}
-  - {canonical_base: ARB,    signal_symbol: ARBUSDT,    execution_trading_pair: ARB-USDT,    contract_multiplier: 1}
-  - {canonical_base: OP,     signal_symbol: OPUSDT,     execution_trading_pair: OP-USDT,     contract_multiplier: 1}
-  - {canonical_base: SUI,    signal_symbol: SUIUSDT,    execution_trading_pair: SUI-USDT,    contract_multiplier: 1}
-  - {canonical_base: FET,    signal_symbol: FETUSDT,    execution_trading_pair: FET-USDT,    contract_multiplier: 1}
-  - {canonical_base: INJ,    signal_symbol: INJUSDT,    execution_trading_pair: INJ-USDT,    contract_multiplier: 1}
-  - {canonical_base: SEI,    signal_symbol: SEIUSDT,    execution_trading_pair: SEI-USDT,    contract_multiplier: 1}
-  - {canonical_base: TIA,    signal_symbol: TIAUSDT,    execution_trading_pair: TIA-USDT,    contract_multiplier: 1}
-  - {canonical_base: RUNE,   signal_symbol: RUNEUSDT,   execution_trading_pair: RUNE-USDT,   contract_multiplier: 1}
-  - {canonical_base: ALGO,   signal_symbol: ALGOUSDT,   execution_trading_pair: ALGO-USDT,   contract_multiplier: 1}
-  - {canonical_base: XLM,    signal_symbol: XLMUSDT,    execution_trading_pair: XLM-USDT,    contract_multiplier: 1}
-  - {canonical_base: CRV,    signal_symbol: CRVUSDT,    execution_trading_pair: CRV-USDT,    contract_multiplier: 1}
-  - {canonical_base: LDO,    signal_symbol: LDOUSDT,    execution_trading_pair: LDO-USDT,    contract_multiplier: 1}
-  - {canonical_base: DYDX,   signal_symbol: DYDXUSDT,   execution_trading_pair: DYDX-USDT,   contract_multiplier: 1}
-  - {canonical_base: ENA,    signal_symbol: ENAUSDT,    execution_trading_pair: ENA-USDT,    contract_multiplier: 1}
-  - {canonical_base: RENDER, signal_symbol: RENDERUSDT, execution_trading_pair: RENDER-USDT, contract_multiplier: 1}
-  - {canonical_base: TAO,    signal_symbol: TAOUSDT,    execution_trading_pair: TAO-USDT,    contract_multiplier: 1}
-  - {canonical_base: BNB,    signal_symbol: BNBUSDT,    execution_trading_pair: BNB-USDT,    contract_multiplier: 1}
-  - {canonical_base: WLD,    signal_symbol: WLDUSDT,    execution_trading_pair: WLD-USDT,    contract_multiplier: 1}
-  - {canonical_base: GALA,   signal_symbol: GALAUSDT,   execution_trading_pair: GALA-USDT,   contract_multiplier: 1}
-  - {canonical_base: SAND,   signal_symbol: SANDUSDT,   execution_trading_pair: SAND-USDT,   contract_multiplier: 1}
-  - {canonical_base: MANA,   signal_symbol: MANAUSDT,   execution_trading_pair: MANA-USDT,   contract_multiplier: 1}
+  - {canonical_base: "0G", signal_symbol: "0GUSDT", execution_trading_pair: "0G-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "1INCH", signal_symbol: "1INCHUSDT", execution_trading_pair: "1INCH-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "2Z", signal_symbol: "2ZUSDT", execution_trading_pair: "2Z-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "4", signal_symbol: "4USDT", execution_trading_pair: "4-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "AAVE", signal_symbol: "AAVEUSDT", execution_trading_pair: "AAVE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ACE", signal_symbol: "ACEUSDT", execution_trading_pair: "ACE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ACH", signal_symbol: "ACHUSDT", execution_trading_pair: "ACH-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ACT", signal_symbol: "ACTUSDT", execution_trading_pair: "ACT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ACU", signal_symbol: "ACUUSDT", execution_trading_pair: "ACU-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ADA", signal_symbol: "ADAUSDT", execution_trading_pair: "ADA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "AERO", signal_symbol: "AEROUSDT", execution_trading_pair: "AERO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "AEVO", signal_symbol: "AEVOUSDT", execution_trading_pair: "AEVO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "AGLD", signal_symbol: "AGLDUSDT", execution_trading_pair: "AGLD-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "AGT", signal_symbol: "AGTUSDT", execution_trading_pair: "AGT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "AIA", signal_symbol: "AIAUSDT", execution_trading_pair: "AIA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "AIGENSYN", signal_symbol: "AIGENSYNUSDT", execution_trading_pair: "AIGENSYN-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "AIN", signal_symbol: "AINUSDT", execution_trading_pair: "AIN-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "AIOT", signal_symbol: "AIOTUSDT", execution_trading_pair: "AIOT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "AIO", signal_symbol: "AIOUSDT", execution_trading_pair: "AIO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "AIXBT", signal_symbol: "AIXBTUSDT", execution_trading_pair: "AIXBT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "AKE", signal_symbol: "AKEUSDT", execution_trading_pair: "AKE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "AKT", signal_symbol: "AKTUSDT", execution_trading_pair: "AKT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ALCH", signal_symbol: "ALCHUSDT", execution_trading_pair: "ALCH-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ALGO", signal_symbol: "ALGOUSDT", execution_trading_pair: "ALGO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ALICE", signal_symbol: "ALICEUSDT", execution_trading_pair: "ALICE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ALLO", signal_symbol: "ALLOUSDT", execution_trading_pair: "ALLO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ALL", signal_symbol: "ALLUSDT", execution_trading_pair: "ALL-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ALPINE", signal_symbol: "ALPINEUSDT", execution_trading_pair: "ALPINE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ALT", signal_symbol: "ALTUSDT", execution_trading_pair: "ALT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ANIME", signal_symbol: "ANIMEUSDT", execution_trading_pair: "ANIME-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ANKR", signal_symbol: "ANKRUSDT", execution_trading_pair: "ANKR-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "APE", signal_symbol: "APEUSDT", execution_trading_pair: "APE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "API3", signal_symbol: "API3USDT", execution_trading_pair: "API3-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "APR", signal_symbol: "APRUSDT", execution_trading_pair: "APR-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "APT", signal_symbol: "APTUSDT", execution_trading_pair: "APT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ARB", signal_symbol: "ARBUSDT", execution_trading_pair: "ARB-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ARC", signal_symbol: "ARCUSDT", execution_trading_pair: "ARC-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ARIA", signal_symbol: "ARIAUSDT", execution_trading_pair: "ARIA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ARKM", signal_symbol: "ARKMUSDT", execution_trading_pair: "ARKM-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ARK", signal_symbol: "ARKUSDT", execution_trading_pair: "ARK-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ARPA", signal_symbol: "ARPAUSDT", execution_trading_pair: "ARPA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "AR", signal_symbol: "ARUSDT", execution_trading_pair: "AR-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ARX", signal_symbol: "ARXUSDT", execution_trading_pair: "ARX-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ASR", signal_symbol: "ASRUSDT", execution_trading_pair: "ASR-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ASTER", signal_symbol: "ASTERUSDT", execution_trading_pair: "ASTER-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ASTR", signal_symbol: "ASTRUSDT", execution_trading_pair: "ASTR-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ATH", signal_symbol: "ATHUSDT", execution_trading_pair: "ATH-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ATOM", signal_symbol: "ATOMUSDT", execution_trading_pair: "ATOM-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "AT", signal_symbol: "ATUSDT", execution_trading_pair: "AT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "AUCTION", signal_symbol: "AUCTIONUSDT", execution_trading_pair: "AUCTION-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "A", signal_symbol: "AUSDT", execution_trading_pair: "A-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "AVAAI", signal_symbol: "AVAAIUSDT", execution_trading_pair: "AVAAI-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "AVA", signal_symbol: "AVAUSDT", execution_trading_pair: "AVA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "AVAX", signal_symbol: "AVAXUSDT", execution_trading_pair: "AVAX-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "AVNT", signal_symbol: "AVNTUSDT", execution_trading_pair: "AVNT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "AWE", signal_symbol: "AWEUSDT", execution_trading_pair: "AWE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "AXS", signal_symbol: "AXSUSDT", execution_trading_pair: "AXS-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "AZTEC", signal_symbol: "AZTECUSDT", execution_trading_pair: "AZTEC-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "B2", signal_symbol: "B2USDT", execution_trading_pair: "B2-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BABY", signal_symbol: "BABYUSDT", execution_trading_pair: "BABY-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BANANAS31", signal_symbol: "BANANAS31USDT", execution_trading_pair: "BANANAS31-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BANANA", signal_symbol: "BANANAUSDT", execution_trading_pair: "BANANA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BAND", signal_symbol: "BANDUSDT", execution_trading_pair: "BAND-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BANK", signal_symbol: "BANKUSDT", execution_trading_pair: "BANK-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BAN", signal_symbol: "BANUSDT", execution_trading_pair: "BAN-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BARD", signal_symbol: "BARDUSDT", execution_trading_pair: "BARD-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BASED", signal_symbol: "BASEDUSDT", execution_trading_pair: "BASED-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BAS", signal_symbol: "BASUSDT", execution_trading_pair: "BAS-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BAT", signal_symbol: "BATUSDT", execution_trading_pair: "BAT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BB", signal_symbol: "BBUSDT", execution_trading_pair: "BB-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BCH", signal_symbol: "BCHUSDT", execution_trading_pair: "BCH-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BEAMX", signal_symbol: "BEAMXUSDT", execution_trading_pair: "BEAMX-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BEAT", signal_symbol: "BEATUSDT", execution_trading_pair: "BEAT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BEL", signal_symbol: "BELUSDT", execution_trading_pair: "BEL-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BERA", signal_symbol: "BERAUSDT", execution_trading_pair: "BERA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BICO", signal_symbol: "BICOUSDT", execution_trading_pair: "BICO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BIGTIME", signal_symbol: "BIGTIMEUSDT", execution_trading_pair: "BIGTIME-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BILL", signal_symbol: "BILLUSDT", execution_trading_pair: "BILL-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BIO", signal_symbol: "BIOUSDT", execution_trading_pair: "BIO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BIRB", signal_symbol: "BIRBUSDT", execution_trading_pair: "BIRB-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BLESS", signal_symbol: "BLESSUSDT", execution_trading_pair: "BLESS-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BLUAI", signal_symbol: "BLUAIUSDT", execution_trading_pair: "BLUAI-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BLUR", signal_symbol: "BLURUSDT", execution_trading_pair: "BLUR-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BMT", signal_symbol: "BMTUSDT", execution_trading_pair: "BMT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BNB", signal_symbol: "BNBUSDT", execution_trading_pair: "BNB-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BNT", signal_symbol: "BNTUSDT", execution_trading_pair: "BNT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BOME", signal_symbol: "BOMEUSDT", execution_trading_pair: "BOME-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BRETT", signal_symbol: "BRETTUSDT", execution_trading_pair: "BRETT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BREV", signal_symbol: "BREVUSDT", execution_trading_pair: "BREV-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BROCCOLIF3B", signal_symbol: "BROCCOLIF3BUSDT", execution_trading_pair: "BROCCOLIF3B-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BR", signal_symbol: "BRUSDT", execution_trading_pair: "BR-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BSB", signal_symbol: "BSBUSDT", execution_trading_pair: "BSB-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BSV", signal_symbol: "BSVUSDT", execution_trading_pair: "BSV-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BTC", signal_symbol: "BTCUSDT", execution_trading_pair: "BTC-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BTR", signal_symbol: "BTRUSDT", execution_trading_pair: "BTR-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BTW", signal_symbol: "BTWUSDT", execution_trading_pair: "BTW-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "BULLA", signal_symbol: "BULLAUSDT", execution_trading_pair: "BULLA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "B", signal_symbol: "BUSDT", execution_trading_pair: "B-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "C98", signal_symbol: "C98USDT", execution_trading_pair: "C98-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "CAKE", signal_symbol: "CAKEUSDT", execution_trading_pair: "CAKE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "CAP", signal_symbol: "CAPUSDT", execution_trading_pair: "CAP-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "CARV", signal_symbol: "CARVUSDT", execution_trading_pair: "CARV-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "CATI", signal_symbol: "CATIUSDT", execution_trading_pair: "CATI-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "CC", signal_symbol: "CCUSDT", execution_trading_pair: "CC-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "CELO", signal_symbol: "CELOUSDT", execution_trading_pair: "CELO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "CELR", signal_symbol: "CELRUSDT", execution_trading_pair: "CELR-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "CETUS", signal_symbol: "CETUSUSDT", execution_trading_pair: "CETUS-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "CFG", signal_symbol: "CFGUSDT", execution_trading_pair: "CFG-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "CFX", signal_symbol: "CFXUSDT", execution_trading_pair: "CFX-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "CGPT", signal_symbol: "CGPTUSDT", execution_trading_pair: "CGPT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "CHILLGUY", signal_symbol: "CHILLGUYUSDT", execution_trading_pair: "CHILLGUY-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "CHIP", signal_symbol: "CHIPUSDT", execution_trading_pair: "CHIP-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "CHR", signal_symbol: "CHRUSDT", execution_trading_pair: "CHR-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "CHZ", signal_symbol: "CHZUSDT", execution_trading_pair: "CHZ-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "CKB", signal_symbol: "CKBUSDT", execution_trading_pair: "CKB-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "CLANKER", signal_symbol: "CLANKERUSDT", execution_trading_pair: "CLANKER-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "CLO", signal_symbol: "CLOUSDT", execution_trading_pair: "CLO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "COAI", signal_symbol: "COAIUSDT", execution_trading_pair: "COAI-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "COLLECT", signal_symbol: "COLLECTUSDT", execution_trading_pair: "COLLECT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "COMP", signal_symbol: "COMPUSDT", execution_trading_pair: "COMP-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "COOKIE", signal_symbol: "COOKIEUSDT", execution_trading_pair: "COOKIE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "COTI", signal_symbol: "COTIUSDT", execution_trading_pair: "COTI-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "COW", signal_symbol: "COWUSDT", execution_trading_pair: "COW-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "CROSS", signal_symbol: "CROSSUSDT", execution_trading_pair: "CROSS-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "CRV", signal_symbol: "CRVUSDT", execution_trading_pair: "CRV-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "CTK", signal_symbol: "CTKUSDT", execution_trading_pair: "CTK-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "CTR", signal_symbol: "CTRUSDT", execution_trading_pair: "CTR-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "CTSI", signal_symbol: "CTSIUSDT", execution_trading_pair: "CTSI-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "C", signal_symbol: "CUSDT", execution_trading_pair: "C-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "CVC", signal_symbol: "CVCUSDT", execution_trading_pair: "CVC-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "CVX", signal_symbol: "CVXUSDT", execution_trading_pair: "CVX-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "CYBER", signal_symbol: "CYBERUSDT", execution_trading_pair: "CYBER-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "CYS", signal_symbol: "CYSUSDT", execution_trading_pair: "CYS-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "DASH", signal_symbol: "DASHUSDT", execution_trading_pair: "DASH-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "DEEP", signal_symbol: "DEEPUSDT", execution_trading_pair: "DEEP-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "DEXE", signal_symbol: "DEXEUSDT", execution_trading_pair: "DEXE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "DIA", signal_symbol: "DIAUSDT", execution_trading_pair: "DIA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "DOGE", signal_symbol: "DOGEUSDT", execution_trading_pair: "DOGE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "DOGS", signal_symbol: "DOGSUSDT", execution_trading_pair: "DOGS-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "DOLO", signal_symbol: "DOLOUSDT", execution_trading_pair: "DOLO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "DOOD", signal_symbol: "DOODUSDT", execution_trading_pair: "DOOD-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "DOS", signal_symbol: "DOSUSDT", execution_trading_pair: "DOS-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "DOT", signal_symbol: "DOTUSDT", execution_trading_pair: "DOT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "DRIFT", signal_symbol: "DRIFTUSDT", execution_trading_pair: "DRIFT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "DUSK", signal_symbol: "DUSKUSDT", execution_trading_pair: "DUSK-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "DYDX", signal_symbol: "DYDXUSDT", execution_trading_pair: "DYDX-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "DYM", signal_symbol: "DYMUSDT", execution_trading_pair: "DYM-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "EDEN", signal_symbol: "EDENUSDT", execution_trading_pair: "EDEN-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "EDGE", signal_symbol: "EDGEUSDT", execution_trading_pair: "EDGE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "EDU", signal_symbol: "EDUUSDT", execution_trading_pair: "EDU-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "EGLD", signal_symbol: "EGLDUSDT", execution_trading_pair: "EGLD-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "EIGEN", signal_symbol: "EIGENUSDT", execution_trading_pair: "EIGEN-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ELSA", signal_symbol: "ELSAUSDT", execution_trading_pair: "ELSA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ENA", signal_symbol: "ENAUSDT", execution_trading_pair: "ENA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ENJ", signal_symbol: "ENJUSDT", execution_trading_pair: "ENJ-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ENSO", signal_symbol: "ENSOUSDT", execution_trading_pair: "ENSO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ENS", signal_symbol: "ENSUSDT", execution_trading_pair: "ENS-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "EPIC", signal_symbol: "EPICUSDT", execution_trading_pair: "EPIC-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ERA", signal_symbol: "ERAUSDT", execution_trading_pair: "ERA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ESPORTS", signal_symbol: "ESPORTSUSDT", execution_trading_pair: "ESPORTS-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ESP", signal_symbol: "ESPUSDT", execution_trading_pair: "ESP-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ETC", signal_symbol: "ETCUSDT", execution_trading_pair: "ETC-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ETHFI", signal_symbol: "ETHFIUSDT", execution_trading_pair: "ETHFI-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ETH", signal_symbol: "ETHUSDT", execution_trading_pair: "ETH-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ETHW", signal_symbol: "ETHWUSDT", execution_trading_pair: "ETHW-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "EUL", signal_symbol: "EULUSDT", execution_trading_pair: "EUL-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "EVAA", signal_symbol: "EVAAUSDT", execution_trading_pair: "EVAA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "FARTCOIN", signal_symbol: "FARTCOINUSDT", execution_trading_pair: "FARTCOIN-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "FET", signal_symbol: "FETUSDT", execution_trading_pair: "FET-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "FF", signal_symbol: "FFUSDT", execution_trading_pair: "FF-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "FHE", signal_symbol: "FHEUSDT", execution_trading_pair: "FHE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "FIDA", signal_symbol: "FIDAUSDT", execution_trading_pair: "FIDA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "FIGHT", signal_symbol: "FIGHTUSDT", execution_trading_pair: "FIGHT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "FIL", signal_symbol: "FILUSDT", execution_trading_pair: "FIL-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "FLOCK", signal_symbol: "FLOCKUSDT", execution_trading_pair: "FLOCK-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "FLOW", signal_symbol: "FLOWUSDT", execution_trading_pair: "FLOW-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "FLUID", signal_symbol: "FLUIDUSDT", execution_trading_pair: "FLUID-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "FLUX", signal_symbol: "FLUXUSDT", execution_trading_pair: "FLUX-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "FOGO", signal_symbol: "FOGOUSDT", execution_trading_pair: "FOGO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "FOLKS", signal_symbol: "FOLKSUSDT", execution_trading_pair: "FOLKS-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "FORM", signal_symbol: "FORMUSDT", execution_trading_pair: "FORM-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "FRAX", signal_symbol: "FRAXUSDT", execution_trading_pair: "FRAX-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "F", signal_symbol: "FUSDT", execution_trading_pair: "F-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "GALA", signal_symbol: "GALAUSDT", execution_trading_pair: "GALA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "GAS", signal_symbol: "GASUSDT", execution_trading_pair: "GAS-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "GENIUS", signal_symbol: "GENIUSUSDT", execution_trading_pair: "GENIUS-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "GIGGLE", signal_symbol: "GIGGLEUSDT", execution_trading_pair: "GIGGLE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "GLM", signal_symbol: "GLMUSDT", execution_trading_pair: "GLM-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "GMT", signal_symbol: "GMTUSDT", execution_trading_pair: "GMT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "GMX", signal_symbol: "GMXUSDT", execution_trading_pair: "GMX-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "GOAT", signal_symbol: "GOATUSDT", execution_trading_pair: "GOAT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "GPS", signal_symbol: "GPSUSDT", execution_trading_pair: "GPS-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "GRAM", signal_symbol: "GRAMUSDT", execution_trading_pair: "GRAM-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "GRASS", signal_symbol: "GRASSUSDT", execution_trading_pair: "GRASS-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "GRIFFAIN", signal_symbol: "GRIFFAINUSDT", execution_trading_pair: "GRIFFAIN-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "GRT", signal_symbol: "GRTUSDT", execution_trading_pair: "GRT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "GRVT", signal_symbol: "GRVTUSDT", execution_trading_pair: "GRVT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "GUA", signal_symbol: "GUAUSDT", execution_trading_pair: "GUA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "GUN", signal_symbol: "GUNUSDT", execution_trading_pair: "GUN-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "G", signal_symbol: "GUSDT", execution_trading_pair: "G-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "GWEI", signal_symbol: "GWEIUSDT", execution_trading_pair: "GWEI-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "HAEDAL", signal_symbol: "HAEDALUSDT", execution_trading_pair: "HAEDAL-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "HANA", signal_symbol: "HANAUSDT", execution_trading_pair: "HANA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "HBAR", signal_symbol: "HBARUSDT", execution_trading_pair: "HBAR-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "HEI", signal_symbol: "HEIUSDT", execution_trading_pair: "HEI-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "HEMI", signal_symbol: "HEMIUSDT", execution_trading_pair: "HEMI-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "HIVE", signal_symbol: "HIVEUSDT", execution_trading_pair: "HIVE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "HMSTR", signal_symbol: "HMSTRUSDT", execution_trading_pair: "HMSTR-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "HOLO", signal_symbol: "HOLOUSDT", execution_trading_pair: "HOLO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "HOME", signal_symbol: "HOMEUSDT", execution_trading_pair: "HOME-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "HUMA", signal_symbol: "HUMAUSDT", execution_trading_pair: "HUMA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "H", signal_symbol: "HUSDT", execution_trading_pair: "H-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "HYPER", signal_symbol: "HYPERUSDT", execution_trading_pair: "HYPER-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "HYPE", signal_symbol: "HYPEUSDT", execution_trading_pair: "HYPE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ICNT", signal_symbol: "ICNTUSDT", execution_trading_pair: "ICNT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ICP", signal_symbol: "ICPUSDT", execution_trading_pair: "ICP-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ICX", signal_symbol: "ICXUSDT", execution_trading_pair: "ICX-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "IDOL", signal_symbol: "IDOLUSDT", execution_trading_pair: "IDOL-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ID", signal_symbol: "IDUSDT", execution_trading_pair: "ID-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ILV", signal_symbol: "ILVUSDT", execution_trading_pair: "ILV-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "IMX", signal_symbol: "IMXUSDT", execution_trading_pair: "IMX-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "INIT", signal_symbol: "INITUSDT", execution_trading_pair: "INIT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "INJ", signal_symbol: "INJUSDT", execution_trading_pair: "INJ-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "IN", signal_symbol: "INUSDT", execution_trading_pair: "IN-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "INX", signal_symbol: "INXUSDT", execution_trading_pair: "INX-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "IOST", signal_symbol: "IOSTUSDT", execution_trading_pair: "IOST-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "IOTA", signal_symbol: "IOTAUSDT", execution_trading_pair: "IOTA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "IOTX", signal_symbol: "IOTXUSDT", execution_trading_pair: "IOTX-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "IO", signal_symbol: "IOUSDT", execution_trading_pair: "IO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "IRYS", signal_symbol: "IRYSUSDT", execution_trading_pair: "IRYS-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "JASMY", signal_symbol: "JASMYUSDT", execution_trading_pair: "JASMY-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "JCT", signal_symbol: "JCTUSDT", execution_trading_pair: "JCT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "JELLYJELLY", signal_symbol: "JELLYJELLYUSDT", execution_trading_pair: "JELLYJELLY-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "JOE", signal_symbol: "JOEUSDT", execution_trading_pair: "JOE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "JST", signal_symbol: "JSTUSDT", execution_trading_pair: "JST-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "JTO", signal_symbol: "JTOUSDT", execution_trading_pair: "JTO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "JUP", signal_symbol: "JUPUSDT", execution_trading_pair: "JUP-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "KAIA", signal_symbol: "KAIAUSDT", execution_trading_pair: "KAIA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "KAITO", signal_symbol: "KAITOUSDT", execution_trading_pair: "KAITO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "KAS", signal_symbol: "KASUSDT", execution_trading_pair: "KAS-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "KAT", signal_symbol: "KATUSDT", execution_trading_pair: "KAT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "KAVA", signal_symbol: "KAVAUSDT", execution_trading_pair: "KAVA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "KERNEL", signal_symbol: "KERNELUSDT", execution_trading_pair: "KERNEL-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "KGEN", signal_symbol: "KGENUSDT", execution_trading_pair: "KGEN-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "KITE", signal_symbol: "KITEUSDT", execution_trading_pair: "KITE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "KMNO", signal_symbol: "KMNOUSDT", execution_trading_pair: "KMNO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "KNC", signal_symbol: "KNCUSDT", execution_trading_pair: "KNC-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "KOMA", signal_symbol: "KOMAUSDT", execution_trading_pair: "KOMA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "KSM", signal_symbol: "KSMUSDT", execution_trading_pair: "KSM-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "LAB", signal_symbol: "LABUSDT", execution_trading_pair: "LAB-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "LA", signal_symbol: "LAUSDT", execution_trading_pair: "LA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "LAYER", signal_symbol: "LAYERUSDT", execution_trading_pair: "LAYER-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "LDO", signal_symbol: "LDOUSDT", execution_trading_pair: "LDO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "LIGHT", signal_symbol: "LIGHTUSDT", execution_trading_pair: "LIGHT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "LINEA", signal_symbol: "LINEAUSDT", execution_trading_pair: "LINEA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "LINK", signal_symbol: "LINKUSDT", execution_trading_pair: "LINK-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "LISTA", signal_symbol: "LISTAUSDT", execution_trading_pair: "LISTA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "LIT", signal_symbol: "LITUSDT", execution_trading_pair: "LIT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "LPT", signal_symbol: "LPTUSDT", execution_trading_pair: "LPT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "LQTY", signal_symbol: "LQTYUSDT", execution_trading_pair: "LQTY-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "LSK", signal_symbol: "LSKUSDT", execution_trading_pair: "LSK-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "LTC", signal_symbol: "LTCUSDT", execution_trading_pair: "LTC-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "LUMIA", signal_symbol: "LUMIAUSDT", execution_trading_pair: "LUMIA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "LYN", signal_symbol: "LYNUSDT", execution_trading_pair: "LYN-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "MAGIC", signal_symbol: "MAGICUSDT", execution_trading_pair: "MAGIC-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "MAGMA", signal_symbol: "MAGMAUSDT", execution_trading_pair: "MAGMA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "MANA", signal_symbol: "MANAUSDT", execution_trading_pair: "MANA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "MANTA", signal_symbol: "MANTAUSDT", execution_trading_pair: "MANTA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "MANTRA", signal_symbol: "MANTRAUSDT", execution_trading_pair: "MANTRA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "MASK", signal_symbol: "MASKUSDT", execution_trading_pair: "MASK-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "MAVIA", signal_symbol: "MAVIAUSDT", execution_trading_pair: "MAVIA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "MAV", signal_symbol: "MAVUSDT", execution_trading_pair: "MAV-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "MEGA", signal_symbol: "MEGAUSDT", execution_trading_pair: "MEGA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "MELANIA", signal_symbol: "MELANIAUSDT", execution_trading_pair: "MELANIA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "MEME", signal_symbol: "MEMEUSDT", execution_trading_pair: "MEME-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "MERL", signal_symbol: "MERLUSDT", execution_trading_pair: "MERL-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "METIS", signal_symbol: "METISUSDT", execution_trading_pair: "METIS-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "MET", signal_symbol: "METUSDT", execution_trading_pair: "MET-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ME", signal_symbol: "MEUSDT", execution_trading_pair: "ME-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "MEW", signal_symbol: "MEWUSDT", execution_trading_pair: "MEW-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "MINA", signal_symbol: "MINAUSDT", execution_trading_pair: "MINA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "MIRA", signal_symbol: "MIRAUSDT", execution_trading_pair: "MIRA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "MITO", signal_symbol: "MITOUSDT", execution_trading_pair: "MITO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "MMT", signal_symbol: "MMTUSDT", execution_trading_pair: "MMT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "MOCA", signal_symbol: "MOCAUSDT", execution_trading_pair: "MOCA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "MON", signal_symbol: "MONUSDT", execution_trading_pair: "MON-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "MOODENG", signal_symbol: "MOODENGUSDT", execution_trading_pair: "MOODENG-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "MORPHO", signal_symbol: "MORPHOUSDT", execution_trading_pair: "MORPHO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "MOVE", signal_symbol: "MOVEUSDT", execution_trading_pair: "MOVE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "MOVR", signal_symbol: "MOVRUSDT", execution_trading_pair: "MOVR-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "MTL", signal_symbol: "MTLUSDT", execution_trading_pair: "MTL-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "MUBARAK", signal_symbol: "MUBARAKUSDT", execution_trading_pair: "MUBARAK-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "M", signal_symbol: "MUSDT", execution_trading_pair: "M-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "MYX", signal_symbol: "MYXUSDT", execution_trading_pair: "MYX-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "NAORIS", signal_symbol: "NAORISUSDT", execution_trading_pair: "NAORIS-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "NEAR", signal_symbol: "NEARUSDT", execution_trading_pair: "NEAR-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "NEO", signal_symbol: "NEOUSDT", execution_trading_pair: "NEO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "NEWT", signal_symbol: "NEWTUSDT", execution_trading_pair: "NEWT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "NIGHT", signal_symbol: "NIGHTUSDT", execution_trading_pair: "NIGHT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "NIL", signal_symbol: "NILUSDT", execution_trading_pair: "NIL-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "NMR", signal_symbol: "NMRUSDT", execution_trading_pair: "NMR-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "NOM", signal_symbol: "NOMUSDT", execution_trading_pair: "NOM-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "NOT", signal_symbol: "NOTUSDT", execution_trading_pair: "NOT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "NXPC", signal_symbol: "NXPCUSDT", execution_trading_pair: "NXPC-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "OGN", signal_symbol: "OGNUSDT", execution_trading_pair: "OGN-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "OG", signal_symbol: "OGUSDT", execution_trading_pair: "OG-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ONDO", signal_symbol: "ONDOUSDT", execution_trading_pair: "ONDO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ONE", signal_symbol: "ONEUSDT", execution_trading_pair: "ONE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ONG", signal_symbol: "ONGUSDT", execution_trading_pair: "ONG-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ONT", signal_symbol: "ONTUSDT", execution_trading_pair: "ONT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ON", signal_symbol: "ONUSDT", execution_trading_pair: "ON-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "OPEN", signal_symbol: "OPENUSDT", execution_trading_pair: "OPEN-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "OPG", signal_symbol: "OPGUSDT", execution_trading_pair: "OPG-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "OPN", signal_symbol: "OPNUSDT", execution_trading_pair: "OPN-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "OP", signal_symbol: "OPUSDT", execution_trading_pair: "OP-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ORCA", signal_symbol: "ORCAUSDT", execution_trading_pair: "ORCA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ORDER", signal_symbol: "ORDERUSDT", execution_trading_pair: "ORDER-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ORDI", signal_symbol: "ORDIUSDT", execution_trading_pair: "ORDI-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "O", signal_symbol: "OUSDT", execution_trading_pair: "O-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "PARTI", signal_symbol: "PARTIUSDT", execution_trading_pair: "PARTI-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "PAXG", signal_symbol: "PAXGUSDT", execution_trading_pair: "PAXG-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "PENDLE", signal_symbol: "PENDLEUSDT", execution_trading_pair: "PENDLE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "PENGU", signal_symbol: "PENGUUSDT", execution_trading_pair: "PENGU-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "PEOPLE", signal_symbol: "PEOPLEUSDT", execution_trading_pair: "PEOPLE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "PHA", signal_symbol: "PHAUSDT", execution_trading_pair: "PHA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "PIEVERSE", signal_symbol: "PIEVERSEUSDT", execution_trading_pair: "PIEVERSE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "PIPPIN", signal_symbol: "PIPPINUSDT", execution_trading_pair: "PIPPIN-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "PIXEL", signal_symbol: "PIXELUSDT", execution_trading_pair: "PIXEL-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "PLAY", signal_symbol: "PLAYUSDT", execution_trading_pair: "PLAY-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "PLUME", signal_symbol: "PLUMEUSDT", execution_trading_pair: "PLUME-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "PNUT", signal_symbol: "PNUTUSDT", execution_trading_pair: "PNUT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "POL", signal_symbol: "POLUSDT", execution_trading_pair: "POL-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "POLYX", signal_symbol: "POLYXUSDT", execution_trading_pair: "POLYX-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "POPCAT", signal_symbol: "POPCATUSDT", execution_trading_pair: "POPCAT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "POWER", signal_symbol: "POWERUSDT", execution_trading_pair: "POWER-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "POWR", signal_symbol: "POWRUSDT", execution_trading_pair: "POWR-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "PRL", signal_symbol: "PRLUSDT", execution_trading_pair: "PRL-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "PROMPT", signal_symbol: "PROMPTUSDT", execution_trading_pair: "PROMPT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "PROM", signal_symbol: "PROMUSDT", execution_trading_pair: "PROM-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "PROVE", signal_symbol: "PROVEUSDT", execution_trading_pair: "PROVE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "PTB", signal_symbol: "PTBUSDT", execution_trading_pair: "PTB-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "PUMP", signal_symbol: "PUMPUSDT", execution_trading_pair: "PUMP-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "PUNDIX", signal_symbol: "PUNDIXUSDT", execution_trading_pair: "PUNDIX-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "PYTH", signal_symbol: "PYTHUSDT", execution_trading_pair: "PYTH-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "QNT", signal_symbol: "QNTUSDT", execution_trading_pair: "QNT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "QTUM", signal_symbol: "QTUMUSDT", execution_trading_pair: "QTUM-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "Q", signal_symbol: "QUSDT", execution_trading_pair: "Q-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "RARE", signal_symbol: "RAREUSDT", execution_trading_pair: "RARE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "RAVE", signal_symbol: "RAVEUSDT", execution_trading_pair: "RAVE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "RECALL", signal_symbol: "RECALLUSDT", execution_trading_pair: "RECALL-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "RED", signal_symbol: "REDUSDT", execution_trading_pair: "RED-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "RENDER", signal_symbol: "RENDERUSDT", execution_trading_pair: "RENDER-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "RESOLV", signal_symbol: "RESOLVUSDT", execution_trading_pair: "RESOLV-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "RE", signal_symbol: "REUSDT", execution_trading_pair: "RE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "REZ", signal_symbol: "REZUSDT", execution_trading_pair: "REZ-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "RIF", signal_symbol: "RIFUSDT", execution_trading_pair: "RIF-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "RIVER", signal_symbol: "RIVERUSDT", execution_trading_pair: "RIVER-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "RLC", signal_symbol: "RLCUSDT", execution_trading_pair: "RLC-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ROBO", signal_symbol: "ROBOUSDT", execution_trading_pair: "ROBO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ROSE", signal_symbol: "ROSEUSDT", execution_trading_pair: "ROSE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "RPL", signal_symbol: "RPLUSDT", execution_trading_pair: "RPL-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "RSR", signal_symbol: "RSRUSDT", execution_trading_pair: "RSR-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "RUNE", signal_symbol: "RUNEUSDT", execution_trading_pair: "RUNE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "RVN", signal_symbol: "RVNUSDT", execution_trading_pair: "RVN-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SAFE", signal_symbol: "SAFEUSDT", execution_trading_pair: "SAFE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SAGA", signal_symbol: "SAGAUSDT", execution_trading_pair: "SAGA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SAHARA", signal_symbol: "SAHARAUSDT", execution_trading_pair: "SAHARA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SAND", signal_symbol: "SANDUSDT", execution_trading_pair: "SAND-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SAPIEN", signal_symbol: "SAPIENUSDT", execution_trading_pair: "SAPIEN-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SCRT", signal_symbol: "SCRTUSDT", execution_trading_pair: "SCRT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SCR", signal_symbol: "SCRUSDT", execution_trading_pair: "SCR-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SEI", signal_symbol: "SEIUSDT", execution_trading_pair: "SEI-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SENT", signal_symbol: "SENTUSDT", execution_trading_pair: "SENT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SFP", signal_symbol: "SFPUSDT", execution_trading_pair: "SFP-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SHELL", signal_symbol: "SHELLUSDT", execution_trading_pair: "SHELL-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SIGN", signal_symbol: "SIGNUSDT", execution_trading_pair: "SIGN-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SIREN", signal_symbol: "SIRENUSDT", execution_trading_pair: "SIREN-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SKL", signal_symbol: "SKLUSDT", execution_trading_pair: "SKL-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SKR", signal_symbol: "SKRUSDT", execution_trading_pair: "SKR-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SKYAI", signal_symbol: "SKYAIUSDT", execution_trading_pair: "SKYAI-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SKY", signal_symbol: "SKYUSDT", execution_trading_pair: "SKY-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SLP", signal_symbol: "SLPUSDT", execution_trading_pair: "SLP-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SLX", signal_symbol: "SLXUSDT", execution_trading_pair: "SLX-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SNX", signal_symbol: "SNXUSDT", execution_trading_pair: "SNX-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SOL", signal_symbol: "SOLUSDT", execution_trading_pair: "SOL-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SOLV", signal_symbol: "SOLVUSDT", execution_trading_pair: "SOLV-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SOMI", signal_symbol: "SOMIUSDT", execution_trading_pair: "SOMI-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SONIC", signal_symbol: "SONICUSDT", execution_trading_pair: "SONIC-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SOON", signal_symbol: "SOONUSDT", execution_trading_pair: "SOON-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SOPH", signal_symbol: "SOPHUSDT", execution_trading_pair: "SOPH-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SPACE", signal_symbol: "SPACEUSDT", execution_trading_pair: "SPACE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SPELL", signal_symbol: "SPELLUSDT", execution_trading_pair: "SPELL-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SPK", signal_symbol: "SPKUSDT", execution_trading_pair: "SPK-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SPX", signal_symbol: "SPXUSDT", execution_trading_pair: "SPX-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SQD", signal_symbol: "SQDUSDT", execution_trading_pair: "SQD-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SSV", signal_symbol: "SSVUSDT", execution_trading_pair: "SSV-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "STABLE", signal_symbol: "STABLEUSDT", execution_trading_pair: "STABLE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "STAR", signal_symbol: "STARUSDT", execution_trading_pair: "STAR-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "STBL", signal_symbol: "STBLUSDT", execution_trading_pair: "STBL-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "STEEM", signal_symbol: "STEEMUSDT", execution_trading_pair: "STEEM-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "STG", signal_symbol: "STGUSDT", execution_trading_pair: "STG-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "STORJ", signal_symbol: "STORJUSDT", execution_trading_pair: "STORJ-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "STO", signal_symbol: "STOUSDT", execution_trading_pair: "STO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "STRK", signal_symbol: "STRKUSDT", execution_trading_pair: "STRK-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "STX", signal_symbol: "STXUSDT", execution_trading_pair: "STX-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SUI", signal_symbol: "SUIUSDT", execution_trading_pair: "SUI-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SUN", signal_symbol: "SUNUSDT", execution_trading_pair: "SUN-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SUPER", signal_symbol: "SUPERUSDT", execution_trading_pair: "SUPER-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "S", signal_symbol: "SUSDT", execution_trading_pair: "S-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SUSHI", signal_symbol: "SUSHIUSDT", execution_trading_pair: "SUSHI-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SWARMS", signal_symbol: "SWARMSUSDT", execution_trading_pair: "SWARMS-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "SYRUP", signal_symbol: "SYRUPUSDT", execution_trading_pair: "SYRUP-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "TAC", signal_symbol: "TACUSDT", execution_trading_pair: "TAC-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "TAG", signal_symbol: "TAGUSDT", execution_trading_pair: "TAG-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "TAIKO", signal_symbol: "TAIKOUSDT", execution_trading_pair: "TAIKO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "TAKE", signal_symbol: "TAKEUSDT", execution_trading_pair: "TAKE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "TAO", signal_symbol: "TAOUSDT", execution_trading_pair: "TAO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "TA", signal_symbol: "TAUSDT", execution_trading_pair: "TA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "THETA", signal_symbol: "THETAUSDT", execution_trading_pair: "THETA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "THE", signal_symbol: "THEUSDT", execution_trading_pair: "THE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "TIA", signal_symbol: "TIAUSDT", execution_trading_pair: "TIA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "TLM", signal_symbol: "TLMUSDT", execution_trading_pair: "TLM-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "TNSR", signal_symbol: "TNSRUSDT", execution_trading_pair: "TNSR-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "TOSHI", signal_symbol: "TOSHIUSDT", execution_trading_pair: "TOSHI-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "TOWNS", signal_symbol: "TOWNSUSDT", execution_trading_pair: "TOWNS-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "TRADOOR", signal_symbol: "TRADOORUSDT", execution_trading_pair: "TRADOOR-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "TRB", signal_symbol: "TRBUSDT", execution_trading_pair: "TRB-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "TREE", signal_symbol: "TREEUSDT", execution_trading_pair: "TREE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "TRIA", signal_symbol: "TRIAUSDT", execution_trading_pair: "TRIA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "TRUMP", signal_symbol: "TRUMPUSDT", execution_trading_pair: "TRUMP-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "TRUST", signal_symbol: "TRUSTUSDT", execution_trading_pair: "TRUST-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "TRUTH", signal_symbol: "TRUTHUSDT", execution_trading_pair: "TRUTH-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "TRX", signal_symbol: "TRXUSDT", execution_trading_pair: "TRX-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "TURBO", signal_symbol: "TURBOUSDT", execution_trading_pair: "TURBO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "TURTLE", signal_symbol: "TURTLEUSDT", execution_trading_pair: "TURTLE-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "T", signal_symbol: "TUSDT", execution_trading_pair: "T-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "TUT", signal_symbol: "TUTUSDT", execution_trading_pair: "TUT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "TWT", signal_symbol: "TWTUSDT", execution_trading_pair: "TWT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "UAI", signal_symbol: "UAIUSDT", execution_trading_pair: "UAI-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "UB", signal_symbol: "UBUSDT", execution_trading_pair: "UB-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "UMA", signal_symbol: "UMAUSDT", execution_trading_pair: "UMA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "UNI", signal_symbol: "UNIUSDT", execution_trading_pair: "UNI-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "USDC", signal_symbol: "USDCUSDT", execution_trading_pair: "USDC-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "USELESS", signal_symbol: "USELESSUSDT", execution_trading_pair: "USELESS-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "USTC", signal_symbol: "USTCUSDT", execution_trading_pair: "USTC-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "USUAL", signal_symbol: "USUALUSDT", execution_trading_pair: "USUAL-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "US", signal_symbol: "USUSDT", execution_trading_pair: "US-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "VANA", signal_symbol: "VANAUSDT", execution_trading_pair: "VANA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "VELODROME", signal_symbol: "VELODROMEUSDT", execution_trading_pair: "VELODROME-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "VELVET", signal_symbol: "VELVETUSDT", execution_trading_pair: "VELVET-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "VET", signal_symbol: "VETUSDT", execution_trading_pair: "VET-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "VIRTUAL", signal_symbol: "VIRTUALUSDT", execution_trading_pair: "VIRTUAL-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "VTHO", signal_symbol: "VTHOUSDT", execution_trading_pair: "VTHO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "VVV", signal_symbol: "VVVUSDT", execution_trading_pair: "VVV-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "WAL", signal_symbol: "WALUSDT", execution_trading_pair: "WAL-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "WAXP", signal_symbol: "WAXPUSDT", execution_trading_pair: "WAXP-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "WCT", signal_symbol: "WCTUSDT", execution_trading_pair: "WCT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "WET", signal_symbol: "WETUSDT", execution_trading_pair: "WET-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "WIF", signal_symbol: "WIFUSDT", execution_trading_pair: "WIF-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "WLD", signal_symbol: "WLDUSDT", execution_trading_pair: "WLD-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "WLFI", signal_symbol: "WLFIUSDT", execution_trading_pair: "WLFI-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "WOO", signal_symbol: "WOOUSDT", execution_trading_pair: "WOO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "W", signal_symbol: "WUSDT", execution_trading_pair: "W-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "XAI", signal_symbol: "XAIUSDT", execution_trading_pair: "XAI-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "XAN", signal_symbol: "XANUSDT", execution_trading_pair: "XAN-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "XAUT", signal_symbol: "XAUTUSDT", execution_trading_pair: "XAUT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "XLM", signal_symbol: "XLMUSDT", execution_trading_pair: "XLM-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "XMR", signal_symbol: "XMRUSDT", execution_trading_pair: "XMR-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "XNY", signal_symbol: "XNYUSDT", execution_trading_pair: "XNY-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "XPIN", signal_symbol: "XPINUSDT", execution_trading_pair: "XPIN-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "XPL", signal_symbol: "XPLUSDT", execution_trading_pair: "XPL-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "XRP", signal_symbol: "XRPUSDT", execution_trading_pair: "XRP-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "XTZ", signal_symbol: "XTZUSDT", execution_trading_pair: "XTZ-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "XVS", signal_symbol: "XVSUSDT", execution_trading_pair: "XVS-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "YB", signal_symbol: "YBUSDT", execution_trading_pair: "YB-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "YFI", signal_symbol: "YFIUSDT", execution_trading_pair: "YFI-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "YGG", signal_symbol: "YGGUSDT", execution_trading_pair: "YGG-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ZAMA", signal_symbol: "ZAMAUSDT", execution_trading_pair: "ZAMA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ZBT", signal_symbol: "ZBTUSDT", execution_trading_pair: "ZBT-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ZEC", signal_symbol: "ZECUSDT", execution_trading_pair: "ZEC-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ZEREBRO", signal_symbol: "ZEREBROUSDT", execution_trading_pair: "ZEREBRO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ZEST", signal_symbol: "ZESTUSDT", execution_trading_pair: "ZEST-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ZETA", signal_symbol: "ZETAUSDT", execution_trading_pair: "ZETA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ZIL", signal_symbol: "ZILUSDT", execution_trading_pair: "ZIL-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ZKC", signal_symbol: "ZKCUSDT", execution_trading_pair: "ZKC-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ZKP", signal_symbol: "ZKPUSDT", execution_trading_pair: "ZKP-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ZK", signal_symbol: "ZKUSDT", execution_trading_pair: "ZK-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ZORA", signal_symbol: "ZORAUSDT", execution_trading_pair: "ZORA-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ZRO", signal_symbol: "ZROUSDT", execution_trading_pair: "ZRO-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "ZRX", signal_symbol: "ZRXUSDT", execution_trading_pair: "ZRX-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "币安人生", signal_symbol: "币安人生USDT", execution_trading_pair: "币安人生-USDT", contract_multiplier: 1, price_scale: 1}
+  - {canonical_base: "龙虾", signal_symbol: "龙虾USDT", execution_trading_pair: "龙虾-USDT", contract_multiplier: 1, price_scale: 1}
+
+# The generator moves mappings removed from the active universe here. These
+# markets stay loaded solely to close existing positions and never receive a new target.
+exit_only_mappings: []
 
 # Fixed Multi-Factor Statistical Arbitrage research parameters.
 pca_window_hours: 960

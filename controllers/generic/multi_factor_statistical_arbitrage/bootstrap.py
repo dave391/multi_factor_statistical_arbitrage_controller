@@ -1,8 +1,4 @@
-"""Preload the versioned Binance research cache before starting the controller.
-
-Run this with the same Python environment used by Hummingbot.  It intentionally
-does not create orders or load any execution-venue connector.
-"""
+"""Preload the versioned Binance research cache."""
 
 import argparse
 import asyncio

@@ -17,12 +17,17 @@ from controllers.generic.multi_factor_statistical_arbitrage.execution import (
     select_balanced_tranche,
     should_reprice_limit,
 )
+from controllers.generic.multi_factor_statistical_arbitrage.mapping_manifest import (
+    canonical_mappings,
+    execution_mapping_hash,
+    validate_mapping_transition,
+)
 from controllers.generic.multi_factor_statistical_arbitrage.models import DeltaOrder, SleeveSpec
 from controllers.generic.multi_factor_statistical_arbitrage.portfolio import (
     aggregate_sleeves,
     apply_portfolio_limits,
     build_sleeve_target,
-    c8_alpha_score,
+    multi_factor_alpha_score,
     rebalance_due,
 )
 from controllers.generic.multi_factor_statistical_arbitrage.signal_engine import MultiFactorSignalEngine, SignalEngineConfig
@@ -80,8 +85,12 @@ class MultiFactorStatisticalArbitrageControllerConfig(ControllerConfigBase):
 
     execution_connector: str = Field(min_length=1)
     execution_mapping_version: str = Field(min_length=1)
+    execution_mapping_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
     quote_asset: str = "USDT"
     symbol_mappings: List[SymbolMapping] = Field(default_factory=list)
+    # Removed mappings remain subscribed until their positions are flat and can
+    # only generate reductions.
+    exit_only_mappings: List[SymbolMapping] = Field(default_factory=list)
     # Empty means the complete contemporaneous Binance USDT perpetual universe.
     # This remains intentionally independent from the execution mappings.
     research_symbols: List[str] = Field(default_factory=list)
@@ -176,16 +185,24 @@ class MultiFactorStatisticalArbitrageControllerConfig(ControllerConfigBase):
             raise ValueError("Limit repricing threshold and price offset cannot be negative")
         if not 0 < self.opening_execution_deadline_seconds <= self.max_signal_age_seconds:
             raise ValueError("Opening execution deadline must be positive and no greater than max signal age")
-        signal_symbols = [mapping.signal_symbol for mapping in self.symbol_mappings]
-        execution_pairs = [mapping.execution_trading_pair for mapping in self.symbol_mappings]
+        all_mappings = [*self.symbol_mappings, *self.exit_only_mappings]
+        signal_symbols = [mapping.signal_symbol for mapping in all_mappings]
+        execution_pairs = [mapping.execution_trading_pair for mapping in all_mappings]
         if len(signal_symbols) != len(set(signal_symbols)) or len(execution_pairs) != len(set(execution_pairs)):
-            raise ValueError("symbol_mappings must be one-to-one")
+            raise ValueError("Active and exit-only mappings must be one-to-one and disjoint")
+        computed_mapping_hash = execution_mapping_hash(self.symbol_mappings)
+        if self.execution_mapping_hash != computed_mapping_hash:
+            raise ValueError(
+                "execution_mapping_hash does not match the canonical symbol_mappings content"
+            )
+        if not self.execution_mapping_version.endswith(computed_mapping_hash[:12]):
+            raise ValueError("execution_mapping_version must end with the first 12 mapping-hash characters")
         if self.opening_execution_strategy not in {ExecutionStrategy.LIMIT, ExecutionStrategy.LIMIT_MAKER}:
             raise ValueError("opening_execution_strategy must be LIMIT or LIMIT_MAKER")
         return self
 
     def update_markets(self, markets: MarketDict) -> MarketDict:
-        for mapping in self.symbol_mappings:
+        for mapping in [*self.symbol_mappings, *self.exit_only_mappings]:
             markets = markets.add_or_update(self.execution_connector, mapping.execution_trading_pair)
         return markets
 
@@ -197,14 +214,28 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
         super().__init__(config, *args, **kwargs)
         self.config = config
         self.store = MultiFactorStateStore(config.state_db_path)
-        self.store.set_json(
-            "execution_mapping_manifest",
-            {
-                "version": config.execution_mapping_version,
-                "connector": config.execution_connector,
-                "mappings": [mapping.model_dump(mode="json") for mapping in config.symbol_mappings],
-            },
-        )
+        mapping_manifest = {
+            "version": config.execution_mapping_version,
+            "hash": config.execution_mapping_hash,
+            "connector": config.execution_connector,
+            "mappings": canonical_mappings(config.symbol_mappings),
+            "exit_only_mappings": canonical_mappings(config.exit_only_mappings),
+        }
+        stored_mapping_manifest = self.store.get_json("execution_mapping_manifest", {})
+        if validate_mapping_transition(stored_mapping_manifest, mapping_manifest):
+            self.store.log_event(
+                event_ts=int(time.time()),
+                event_type="EXECUTION_MAPPING_CHANGED",
+                payload={
+                    "schema_version": 1,
+                    "severity": "info",
+                    "message": "A new immutable execution-mapping snapshot was loaded at startup.",
+                    "previous_version": stored_mapping_manifest.get("version"),
+                    "current_version": config.execution_mapping_version,
+                    "current_hash": config.execution_mapping_hash,
+                },
+            )
+        self.store.set_json("execution_mapping_manifest", mapping_manifest)
         self.feed = BinancePublicDataFeed(
             store=self.store,
             request_timeout=config.data_request_timeout_seconds,
@@ -235,7 +266,9 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
         self._last_valid_execution_quotes: Dict[str, dict] = (
             stored_quotes if isinstance(stored_quotes, dict) else {}
         )
-        self._hard_exit_symbols: set[str] = set()
+        self._exit_only_symbols = {mapping.signal_symbol for mapping in config.exit_only_mappings}
+        self._hard_exit_symbols: set[str] = set(self._exit_only_symbols)
+        self._execution_coverage: Dict[str, int | str] = {}
         stored_research_eligible = self.store.get_json("research_eligible_symbols", [])
         self._research_eligible_symbols: set[str] = set(stored_research_eligible)
         self._pending_orders: List[DeltaOrder] = []
@@ -276,7 +309,7 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
             if config.configure_position_mode:
                 connector.set_position_mode(config.position_mode)
             if config.configure_leverage:
-                for mapping in config.symbol_mappings:
+                for mapping in [*config.symbol_mappings, *config.exit_only_mappings]:
                     connector.set_leverage(mapping.execution_trading_pair, config.leverage)
 
     async def update_processed_data(self):
@@ -294,6 +327,11 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
             return
         self._last_attempted_close_ts = close_ts
         self._last_attempt_wall_ts = now
+
+        # Mapping transitions are reconciled before research work. A Binance
+        # outage or incomplete cache must never prevent a retired contract from
+        # producing a reduce-only close plan.
+        self._prepare_exit_only_plan()
 
         if not self.config.symbol_mappings:
             self._set_status("NO_SYMBOL_MAPPINGS")
@@ -350,14 +388,16 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
         eligible = self._research_universe(closes, quote_volumes, close_ts)
         self._research_eligible_symbols = set(eligible)
         self.store.set_json("research_eligible_symbols", sorted(self._research_eligible_symbols))
-        executable, prices = self._execution_executable_universe(
-            [mapping.signal_symbol for mapping in self.config.symbol_mappings]
-        )
-        self._hard_exit_symbols = hard_exit_symbols(
-            self._actual_quantities(), self._research_eligible_symbols, executable
-        )
-        self._apply_hard_exits(self._hard_exit_symbols)
         if len(eligible) < self.config.min_universe:
+            # The minimum-universe gate is exclusively a Binance research
+            # decision. Venue coverage is inspected only afterward so existing
+            # positions can still be reduced safely.
+            executable, prices = self._execution_executable_universe(eligible, record_coverage=True)
+            self._record_execution_coverage_context(symbols, eligible)
+            self._hard_exit_symbols = self._exit_only_symbols | hard_exit_symbols(
+                self._actual_quantities(), self._research_eligible_symbols, executable
+            )
+            self._apply_hard_exits(self._hard_exit_symbols)
             self._queue_hard_exit_plan(prices)
             self._set_status(
                 "INSUFFICIENT_RESEARCH_UNIVERSE",
@@ -366,6 +406,16 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
             )
             self._mark_close_completed(close_ts)
             return
+
+        # The signal engine receives the complete eligible Binance universe.
+        # Venue availability is applied afterward only to portfolio formation
+        # and execution.
+        executable, prices = self._execution_executable_universe(eligible, record_coverage=True)
+        self._record_execution_coverage_context(symbols, eligible)
+        self._hard_exit_symbols = self._exit_only_symbols | hard_exit_symbols(
+            self._actual_quantities(), self._research_eligible_symbols, executable
+        )
+        self._apply_hard_exits(self._hard_exit_symbols)
 
         # Fit and funding-rank on the wide Binance research universe.  Venue
         # eligibility is applied only when each sleeve selects tradable names.
@@ -396,7 +446,7 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
             state = self.sleeve_states[name]
             if rebalance_due(spec, close_ts, state.last_rebalance_close_ts):
                 rebalanced_sleeves.append(name)
-                score = c8_alpha_score(snapshot.s_orth, snapshot.half_life, spec.rebalance_hours)
+                score = multi_factor_alpha_score(snapshot.s_orth, snapshot.half_life, spec.rebalance_hours)
                 build_sleeve_target(
                     spec=spec,
                     state=state,
@@ -500,6 +550,7 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
                 "mode": "dry_run" if self.config.dry_run else "live",
                 "execution_connector": self.config.execution_connector,
                 "execution_mapping_version": self.config.execution_mapping_version,
+                "execution_mapping_hash": self.config.execution_mapping_hash,
                 "signal_age_seconds": target_ready_ts - close_ts,
                 "funding_fallback": snapshot.funding_fallback,
                 "funding_gamma": snapshot.funding_gamma,
@@ -515,6 +566,7 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
                 "hard_exit_symbols": sorted(self._hard_exit_symbols),
                 "orders": [order.__dict__ for order in self._pending_orders],
                 "summary": self._target_summary(target, self._pending_orders, eligible, executable),
+                "execution_coverage": self._execution_coverage,
             },
         )
         self.processed_data = {
@@ -527,6 +579,7 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
             "nav": nav,
             "drawdown": drawdown,
             "funding_fallback": snapshot.funding_fallback,
+            "execution_coverage": self._execution_coverage,
         }
 
     def determine_executor_actions(self) -> List[ExecutorAction]:
@@ -617,7 +670,7 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
                 position_action=PositionAction.CLOSE if order.reduce_only else PositionAction.OPEN,
                 execution_strategy=strategy,
                 leverage=self.config.leverage,
-                level_id=f"c8:{self._latest_close_ts}:{order.symbol}",
+                level_id=f"mfsa:{self._latest_close_ts}:{order.symbol}",
             )
             actions.append(CreateExecutorAction(controller_id=self.config.id, executor_config=config))
             if mode == MARKET_EXECUTION:
@@ -695,9 +748,17 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
         )
         return symbols
 
-    def _execution_executable_universe(self, symbols: List[str]) -> tuple[set[str], Dict[str, float]]:
+    def _execution_executable_universe(
+        self, symbols: List[str], record_coverage: bool = False
+    ) -> tuple[set[str], Dict[str, float]]:
         connector = self.market_data_provider.get_connector(self.config.execution_connector)
-        by_symbol = {mapping.signal_symbol: mapping for mapping in self.config.symbol_mappings}
+        active_by_symbol = {mapping.signal_symbol: mapping for mapping in self.config.symbol_mappings}
+        by_symbol = {
+            mapping.signal_symbol: mapping
+            for mapping in [*self.config.symbol_mappings, *self.config.exit_only_mappings]
+        }
+        configured_pairs = {mapping.execution_trading_pair for mapping in self.config.symbol_mappings}
+        trading_rule_pairs = configured_pairs & set(connector.trading_rules)
         executable = set()
         prices = {}
         for symbol in symbols:
@@ -713,9 +774,28 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
                     continue
             except Exception:
                 continue
-            executable.add(symbol)
+            if symbol in active_by_symbol:
+                executable.add(symbol)
             prices[symbol] = quote
+        if prices:
+            self.store.set_json("last_valid_execution_quotes", self._last_valid_execution_quotes)
+        if record_coverage:
+            self._execution_coverage = {
+                "configured_execution_mappings": len(self.config.symbol_mappings),
+                "connector_trading_rules_available": len(trading_rule_pairs),
+                "fresh_execution_books": len(executable),
+                "executable_intersection": len(executable),
+            }
         return executable, prices
+
+    def _record_execution_coverage_context(self, research_symbols: List[str], eligible: List[str]) -> None:
+        self._execution_coverage.update(
+            {
+                "binance_research_candidates": len(research_symbols),
+                "binance_eligible": len(eligible),
+                "mapping_version": self.config.execution_mapping_version,
+            }
+        )
 
     def _read_fresh_execution_quote(self, connector, trading_pair: str) -> Optional[float]:
         """Validate two-sided book and retain a timestamped quote for emergency exits."""
@@ -732,14 +812,17 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
         if source_ts is None:
             return None
         symbol = next(
-            (m.signal_symbol for m in self.config.symbol_mappings if m.execution_trading_pair == trading_pair),
+            (
+                m.signal_symbol
+                for m in [*self.config.symbol_mappings, *self.config.exit_only_mappings]
+                if m.execution_trading_pair == trading_pair
+            ),
             None,
         )
         if symbol is not None:
             self._last_valid_execution_quotes[symbol] = {
                 "price": mid, "bid": bid, "ask": ask, "source_ts": source_ts, "observed_ts": now,
             }
-            self.store.set_json("last_valid_execution_quotes", self._last_valid_execution_quotes)
         return mid
 
     def _fresh_book_heartbeat(self, tracker, trading_pair: str, now: float) -> Optional[float]:
@@ -808,7 +891,8 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
     def _actual_quantities(self) -> Dict[str, float]:
         connector = self.market_data_provider.get_connector(self.config.execution_connector)
         pair_to_symbol = {
-            mapping.execution_trading_pair: mapping.signal_symbol for mapping in self.config.symbol_mappings
+            mapping.execution_trading_pair: mapping.signal_symbol
+            for mapping in [*self.config.symbol_mappings, *self.config.exit_only_mappings]
         }
         quantities = {}
         for position in connector.account_positions.values():
@@ -821,7 +905,10 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
         self, target: Dict[str, float], prices: Dict[str, float], nav: float
     ) -> List[DeltaOrder]:
         connector = self.market_data_provider.get_connector(self.config.execution_connector)
-        by_symbol = {mapping.signal_symbol: mapping for mapping in self.config.symbol_mappings}
+        by_symbol = {
+            mapping.signal_symbol: mapping
+            for mapping in [*self.config.symbol_mappings, *self.config.exit_only_mappings]
+        }
         steps, minimums = {}, {}
         for symbol, mapping in by_symbol.items():
             rule = connector.trading_rules.get(mapping.execution_trading_pair)
@@ -866,6 +953,33 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
             order for order in plan if order.symbol in self._hard_exit_symbols and order.reduce_only
         ]
 
+    def _prepare_exit_only_plan(self) -> None:
+        """Build immediate reductions for positions retained by a mapping transition."""
+        actual = self._actual_quantities()
+        held_exit_only = {
+            symbol for symbol in self._exit_only_symbols if abs(actual.get(symbol, 0.0)) > 0
+        }
+        if not held_exit_only:
+            return
+        self._hard_exit_symbols |= held_exit_only
+        _, prices = self._execution_executable_universe(sorted(held_exit_only))
+        self._apply_hard_exits(held_exit_only)
+        self._queue_hard_exit_plan(prices)
+        missing_quotes = sorted(held_exit_only - set(prices))
+        if missing_quotes:
+            self.store.log_event(
+                event_ts=int(time.time()),
+                close_ts=self._latest_close_ts,
+                event_type="EXIT_ONLY_MARKET_UNAVAILABLE",
+                payload={
+                    "schema_version": 1,
+                    "severity": "critical",
+                    "message": "A retired mapping has an open position but no fresh executable market.",
+                    "symbols": missing_quotes,
+                    "required_action": "Verify venue trading status and close the reported positions manually if necessary.",
+                },
+            )
+
     def _refresh_execution_plan(self, now: float) -> None:
         nav, available = self._account_nav()
         peak_nav = max(float(self.store.get_json("peak_nav", nav)), nav)
@@ -883,7 +997,7 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
             risk_status = "LOW_FREE_COLLATERAL"
         symbols = sorted(set(risk_target) | set(self._actual_quantities()))
         executable, prices = self._execution_executable_universe(symbols)
-        self._hard_exit_symbols = hard_exit_symbols(
+        self._hard_exit_symbols = self._exit_only_symbols | hard_exit_symbols(
             self._actual_quantities(), self._research_eligible_symbols, executable
         )
         risk_target = {
@@ -967,7 +1081,7 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
             level_parts = level_id.split(":")
             fill_close_ts = (
                 int(level_parts[1])
-                if len(level_parts) == 3 and level_parts[0] == "c8" and level_parts[1].isdigit()
+                if len(level_parts) == 3 and level_parts[0] == "mfsa" and level_parts[1].isdigit()
                 else self._latest_close_ts
             )
             self.store.log_event(
@@ -1005,7 +1119,7 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
         symbol = next(
             (
                 mapping.signal_symbol
-                for mapping in self.config.symbol_mappings
+                for mapping in [*self.config.symbol_mappings, *self.config.exit_only_mappings]
                 if mapping.execution_trading_pair == trading_pair
             ),
             None,
@@ -1089,7 +1203,10 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
     def _current_net_notional(self) -> float:
         quantities = self._actual_quantities()
         net = 0.0
-        by_symbol = {mapping.signal_symbol: mapping for mapping in self.config.symbol_mappings}
+        by_symbol = {
+            mapping.signal_symbol: mapping
+            for mapping in [*self.config.symbol_mappings, *self.config.exit_only_mappings]
+        }
         for symbol, quantity in quantities.items():
             quote = self._last_valid_execution_quotes.get(symbol, {})
             price = float(quote.get("price", 0) or 0)
@@ -1123,7 +1240,10 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
 
     def _has_unknown_position(self) -> bool:
         connector = self.market_data_provider.get_connector(self.config.execution_connector)
-        known_pairs = {mapping.execution_trading_pair for mapping in self.config.symbol_mappings}
+        known_pairs = {
+            mapping.execution_trading_pair
+            for mapping in [*self.config.symbol_mappings, *self.config.exit_only_mappings]
+        }
         return any(position.trading_pair not in known_pairs for position in connector.account_positions.values())
 
     def _set_status(self, status: str, **details) -> None:
@@ -1158,7 +1278,7 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
             "RESEARCH_CACHE_INSUFFICIENT": ("error", "Too few symbols have complete research history."),
             "RESEARCH_DATA_UPDATE_FAILED": ("error", "The Binance public-data update failed."),
             "INSUFFICIENT_RESEARCH_UNIVERSE": ("warning", "Too few symbols passed the research filters."),
-            "SIGNAL_ERROR": ("error", "The C8 signal calculation failed."),
+            "SIGNAL_ERROR": ("error", "The multi-factor signal calculation failed."),
             "SKIP_STALE_SIGNAL": ("warning", "The hourly signal exceeded its latency budget and was skipped."),
             "UNKNOWN_POSITION": ("error", "The venue reports a position missing from the configured mappings."),
             "OPENINGS_PAUSED_FOR_HEDGE": ("warning", "New exposure is paused while the residual hedge is completed."),
@@ -1208,6 +1328,9 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
             f"Signal close: {close_label}",
             f"Research universe: {data.get('universe_size', 0)} | "
             f"Executable: {data.get('executable_universe_size', 0)}",
+            f"Mappings: {self._execution_coverage.get('configured_execution_mappings', 0)} | "
+            f"Trading rules: {self._execution_coverage.get('connector_trading_rules_available', 0)} | "
+            f"Fresh books: {self._execution_coverage.get('fresh_execution_books', 0)}",
             f"Target assets: {data.get('target_count', 0)} | Pending deltas: {data.get('planned_orders', 0)}",
             f"NAV: {data.get('nav', 0):.2f} {self.config.quote_asset} | Drawdown: {data.get('drawdown', 0):.2%}",
         ]
@@ -1219,6 +1342,7 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
             "close_ts": self._latest_close_ts,
             "target_count": len(self._target_weights),
             "planned_orders": len(self._pending_orders),
+            "execution_coverage": self._execution_coverage,
         }
 
     def on_stop(self):

@@ -49,8 +49,13 @@ or degraded execution liquidity.
 - Free collateral below 30% suppresses openings and reduces targets.
 - Signals older than 120 seconds are not rebalanced.
 - Venue books must be two-sided and fresh.
-- Instruments must be explicitly mapped and simultaneously research-eligible and
-  executable; held instruments that lose either status are hard exits.
+- The execution mapping is a venue-specific, versioned exact-base intersection
+  of active Binance USDT-M and active Gate or Bitget USDT perpetuals, with no
+  fixed asset cap.
+- The 30-contract minimum applies only to the Binance research universe. Venue
+  coverage, trading rules, and fresh books affect execution only.
+- Instruments must be mapped and simultaneously research-eligible and executable;
+  held instruments that lose either status are hard exits.
 
 Openings follow the top of book with limit orders refreshed every two seconds.
 After 60 seconds, remaining deltas may use a bounded market fallback. Opening
@@ -61,9 +66,12 @@ take priority over openings.
 ## Parameters
 
 The submitted YAML contains the exact Multi-Factor Statistical Arbitrage parameters and four sleeve
-definitions. Venue selection, contract names, multipliers, position mode, and
-supported order type belong exclusively to YAML. The Python controller contains no
-execution-venue symbol tables or connector-specific branches.
+definitions. The submitted Gate and Bitget YAML files contain deterministic
+mapping snapshots; the optional pre-launch generator can rebuild either one from
+public catalog metadata.
+Contract names, multipliers, position mode, and supported order type remain
+configuration concerns. Research and signal code contains no execution-venue
+symbol tables or connector-specific branches.
 
 ## Operational requirements
 
@@ -72,14 +80,9 @@ updates it incrementally at every closed UTC hour and persists sleeve state,
 targets, execution progress, risk state, and telemetry in SQLite. Processing the
 same hourly close is idempotent across callbacks and restarts.
 
-## Validation and limitations
+## Backtest scope
 
-Historical research on Binance USDT-M from 2024-01-01 through 2026-07-31 reported
+The reference Binance USDT-M backtest from 2024-01-01 through 2026-07-31 reported
 23.68% CAGR, 1.21 Sharpe, and 14.32% maximum drawdown under a synthetic cost of
 4 bps per side. These results are not a forecast. Execution prices, fees, funding,
-liquidity, and fills can differ materially on the selected venue, and an additional
-one-hour signal delay was destructive in stress testing.
-
-Dry-run mode validates data, signal, portfolio, venue eligibility, and quantized
-order planning without creating executors. It does not simulate fills or PnL.
-Realized performance requires venue fills, fees, slippage, and funding payments.
+liquidity, and fills depend on the selected execution venue.

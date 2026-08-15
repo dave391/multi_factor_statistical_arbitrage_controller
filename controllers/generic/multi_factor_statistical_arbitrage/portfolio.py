@@ -14,7 +14,7 @@ def rebalance_due(spec: SleeveSpec, close_ts: int, last_rebalance_close_ts: Opti
     return aligned and last_rebalance_close_ts != close_ts
 
 
-def c8_alpha_score(s_orth: pd.Series, half_life: pd.Series, horizon_hours: int) -> pd.Series:
+def multi_factor_alpha_score(s_orth: pd.Series, half_life: pd.Series, horizon_hours: int) -> pd.Series:
     aligned_half_life = half_life.reindex(s_orth.index)
     return s_orth * (1.0 - np.power(2.0, -float(horizon_hours) / aligned_half_life))
 
