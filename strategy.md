@@ -1,23 +1,24 @@
 # Multi-Factor Statistical Arbitrage
 
-## Strategy
+## Description
 
-Multi-Factor Statistical Arbitrage is a market-neutral, cross-sectional mean-reversion strategy for USDT
-perpetual contracts. It uses public Binance USDT-M hourly candles and funding as a
-single, consistent research feed while executing through the perpetual connector
-selected in YAML.
+Multi-Factor Statistical Arbitrage is a market-neutral, cross-sectional
+mean-reversion controller for USDT perpetuals. It uses public Binance USDT-M
+hourly candles and settled funding as a consistent research feed and executes
+exclusively through Hummingbot's `gate_io_perpetual` connector.
 
-The model fits five robust principal-component factors to 960 hours of winsorized
-returns. Each asset's cumulative factor residual is modeled as an
-Ornstein–Uhlenbeck process. Positive standardized residuals are short candidates;
-negative residuals are long candidates. The score is scaled by the fraction of
-mean reversion expected within each sleeve's holding horizon.
+Every 24 hours, the controller fits five robust principal components to a rolling
+960-hour return window. For every asset it constructs the cumulative return not
+explained by those common factors and estimates its mean-reversion dynamics with
+an Ornstein-Uhlenbeck model. Negative standardized residuals become long
+candidates and positive residuals become short candidates. The distance from
+equilibrium is scaled by the convergence expected before the next rebalance.
 
-Binance funding is not treated as trading income. Its 72-hour cross-sectional rank
-is regressed out of the OU score to reduce crowding bias. Economic funding PnL is
-only the payment realized on the execution venue.
+Binance funding is not counted as execution income. Its 72-hour cross-sectional
+rank is regressed out of the residual score to reduce crowding bias. Actual
+funding economics belong exclusively to the Gate.io account.
 
-Four sleeves diversify parameter choice:
+Four sleeves diversify selection size and holding horizon:
 
 | Sleeve | Assets per side | Hysteresis band | Rebalance |
 | --- | ---: | ---: | ---: |
@@ -26,68 +27,100 @@ Four sleeves diversify parameter choice:
 | C | 8 | 2.0 | 24h |
 | D | 12 | 2.0 | 24h |
 
-Each sleeve sizes names by absolute expected alpha capped at twice the leg mean,
-balances long and short market beta within a 2x leg-ratio bound, and targets 100%
-gross exposure. The four targets are averaged before account-level risk limits are
-applied.
+Each sleeve sizes by capped expected alpha, balances long and short market beta
+within a 2x leg-ratio constraint, and contributes to the averaged target.
 
-## Market conditions
+## Markets
 
-The strategy is intended for broad, liquid perpetual markets where idiosyncratic
-relative-value dislocations mean-revert over hours to days. It is least suitable
-for narrow universes, prolonged one-way repricing, poor cross-venue price linkage,
-or degraded execution liquidity.
+The research universe consists of active Binance linear USDT perpetuals with at
+least 2,160 hourly observations and a 30-day median daily quote volume of at
+least 5,000,000 USD. At least 30 research instruments must remain eligible.
 
-## Risk and execution
+Execution is fixed to active, direct, non-pre-market Gate.io USDT perpetuals.
+Before a flat-account launch, the Condor routine refreshes the one-to-one exact
+base-symbol intersection between Binance and Gate. Prefixed-token equivalence is
+never inferred. Research eligibility remains independent from venue eligibility;
+only instruments satisfying both can receive new exposure.
 
-- Minimum research history: 2,160 hourly observations.
-- Minimum research universe: 30 contracts.
-- Minimum median daily quote volume: 5,000,000 USD over 30 days.
-- Maximum symbol weight: 10% of NAV.
-- Maximum portfolio gross: 100% of NAV at 1x configured leverage.
-- Drawdown above 8% halves exposure; drawdown at 15% latches the kill switch.
-- Free collateral below 30% suppresses openings and reduces targets.
-- Signals older than 120 seconds are not rebalanced.
-- Venue books must be two-sided and fresh.
-- The execution mapping is a venue-specific, versioned exact-base intersection
-  of active Binance USDT-M and active Gate or Bitget USDT perpetuals, with no
-  fixed asset cap.
-- The 30-contract minimum applies only to the Binance research universe. Venue
-  coverage, trading rules, and fresh books affect execution only.
-- Instruments must be mapped and simultaneously research-eligible and executable;
-  held instruments that lose either status are hard exits.
-
-Openings follow the top of book with limit orders refreshed every two seconds.
-After 60 seconds, remaining deltas may use a bounded market fallback. Opening
-orders are staged in balanced long/short tranches. If one side fills first, new
-exposure is paused while the residual hedge is completed. Reductions and hard exits
-take priority over openings.
+The strategy is best suited to broad, liquid markets with reliable cross-venue
+price linkage and temporary relative-value dislocations. It is not intended for
+narrow universes, persistent one-way repricing, stale books, or degraded
+execution conditions.
 
 ## Parameters
 
-The submitted YAML contains the exact Multi-Factor Statistical Arbitrage parameters and four sleeve
-definitions. The submitted Gate and Bitget YAML files contain deterministic
-mapping snapshots; the optional pre-launch generator can rebuild either one from
-public catalog metadata.
-Contract names, multipliers, position mode, and supported order type remain
-configuration concerns. Research and signal code contains no execution-venue
-symbol tables or connector-specific branches.
+- `execution_connector`: fixed to `gate_io_perpetual`.
+- `symbol_mappings`: exact Binance signal symbol to Gate trading-pair mappings,
+  refreshed by Condor before a flat launch.
+- `total_amount_quote`: 800 units of quote capital.
+- `dry_run`: when true, computes signals and order plans without creating
+  executors or changing account settings.
+- `leverage`: fixed to 1.
+- `position_mode`: fixed to HEDGE.
+- `pca_window_hours`, `pca_refit_hours`, `pca_factors`: 960 hours, 24 hours, and
+  five learned common factors.
+- `funding_window_hours`: 72-hour funding window for signal orthogonalization.
+- `min_history_hours`, `min_dollar_volume_usd`, `min_universe`: research
+  eligibility requirements.
+- `sleeves`: four selection and rebalance specifications shown above.
+- `max_symbol_weight_pct`, `max_gross_pct`: 10% per symbol and 100% gross.
+- `drawdown_derisk_pct`, `kill_switch_drawdown_pct`: 8% exposure reduction and
+  persistent shutdown at 15%.
+- `min_free_collateral_pct`: 30%; lower availability reduces targets to zero.
+- `max_order_notional_usd`: 100 USD maximum per staged action.
+- `limit_refresh_seconds`, `opening_execution_deadline_seconds`,
+  `opening_market_fallback`: limit refresh and bounded fallback controls.
+- `state_db_path`: SQLite research cache, state, watermarks, and telemetry.
 
-## Operational requirements
+## Risk and execution
 
-The Binance research cache must be preloaded before launch. The controller then
-updates it incrementally at every closed UTC hour and persists sleeve state,
-targets, execution progress, risk state, and telemetry in SQLite. Processing the
-same hourly close is idempotent across callbacks and restarts.
+Openings are staged as balanced long/short limit tranches. If one leg fills first,
+the controller pauses new exposure and prioritizes the missing hedge. After the
+configured 60-second deadline, residual deltas may use a bounded market fallback.
+Risk reductions, removed instruments, and sign changes are handled before new
+openings. A held instrument that loses research or execution eligibility becomes
+a hard exit.
 
-## Backtest scope
+The controller rejects stale signals and stale or one-sided Gate books. It
+suppresses openings under low free collateral, unknown positions, or an
+incomplete hedge. The drawdown kill switch is persisted across restarts and can
+only be reset through an explicit controlled configuration change.
 
-The Gate backtest from 2024-01-01 through 2026-07-31 reported:
+## Status and events
 
-- CAGR: **+27.9%**
-- Sharpe ratio: **1.37** (annualized risk-adjusted return)
-- Maximum drawdown: **14.9%** (peak-to-trough decline)
-- Beta vs BTC: **0.037** (directional market sensitivity)
+The status output reports execution mode, controller state, latest hourly close,
+research and execution universe sizes, target count, pending deltas, account NAV,
+and current drawdown.
 
-These results are not a forecast. Execution prices, fees, funding, liquidity,
-and fills may differ in live trading.
+Important events include:
+
+- `TARGET_READY`: a new signal, portfolio target, and execution plan are ready;
+- `ORDERS_SUBMITTED`: executor actions were sent to Hummingbot;
+- `FIRST_FILL` and `FILL_PROGRESS`: fill price, quantity, fee, and slippage;
+- `AGGRESSIVE_FALLBACK`: a residual delta reached bounded market execution;
+- `HARD_EXIT`: a held instrument lost eligibility;
+- `RESEARCH_CACHE_*`, `SIGNAL_ERROR`, and `SKIP_STALE_SIGNAL`: research or
+  freshness prevented a normal rebalance;
+- `LOW_FREE_COLLATERAL`: targets were reduced to zero;
+- `KILL_SWITCH_LATCHED`: persistent drawdown shutdown was activated;
+- `OPENINGS_PAUSED_FOR_HEDGE`: the missing hedge leg was prioritized.
+
+Structured SQLite telemetry stores signal diagnostics, targets, planned orders,
+venue basis, fills, fees, slippage, risk status, and Gate economic snapshots.
+
+## Autonomous operation
+
+Condor decides when the controller may launch; it does not trade. On a flat
+account it refreshes the exact ticker intersection, validates collateral and the
+fixed deployment contract, and deploys after `READY`. If positions already exist,
+it preserves the installed mapping and returns `READY_RECOVERY` so Hummingbot can
+reconcile them safely. Once active, Condor monitors the process while Hummingbot
+owns all deterministic research, portfolio, risk, and execution decisions.
+
+## Validation and limitations
+
+Historical research is not a forecast. Binance is the signal source, while live
+prices, fills, fees, slippage, funding, and liquidity come from Gate.io. Dry-run
+mode validates data, signals, targets, venue eligibility, and quantized order
+planning but does not simulate fills or P&L. A complete target-environment dry run
+is required before unattended live deployment.

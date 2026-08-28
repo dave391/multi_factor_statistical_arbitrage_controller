@@ -2,29 +2,20 @@
 #
 # FILE ROLE
 # This file contains strategy, risk, execution, and a versioned Gate mapping snapshot.
-# It is loaded by the V2 script launcher in conf/scripts/conf_v2_multi_factor_statistical_arbitrage.yml.
+# It is deployed by the Condor Gate strategy through manage_bots.
 #
 # FIRST START
-# 1. Connect the Gate account in Hummingbot:
-#      connect gate_io_perpetual
-# 2. Set dry_run: true for a no-order validation run.
-# 3. Preload the versioned Binance research cache from the repository root:
-#      docker compose run --rm hummingbot \
-#        /opt/conda/envs/hummingbot/bin/python \
-#        -m controllers.generic.multi_factor_statistical_arbitrage.bootstrap \
-#        --state-db-path data/multi_factor_statistical_arbitrage_gate_state.sqlite \
-#        --universe-version binance-usdt-perpetual-v1
-#    The preload path must exactly match state_db_path below.
-# 4. Start Hummingbot with:
-#      start --v2 conf_v2_multi_factor_statistical_arbitrage.yml
+# 1. Install the controller and this config in Hummingbot API.
+# 2. Configure gate_io_perpetual in the master_account credential profile.
+# 3. Run the Condor multi_factor_statistical_arbitrage.gate strategy.
+# The controller warms its bot-local Binance cache autonomously and remains
+# non-trading until at least min_universe contracts have complete history.
 #
-# This supplied mapping is a deterministic snapshot of exact-base matches between
-# active Binance USDT-M perpetuals and active, non-pre-market Gate USDT perpetuals.
-# It is not a research whitelist: Binance history and liquidity determine the
-# research universe independently. The optional generator documented in README.md
-# can rebuild this snapshot before a future deployment. Applying a regenerated
-# snapshot requires a controlled restart because Hummingbot initializes markets
-# before starting the controller.
+# This supplied mapping is an offline bootstrap snapshot of exact-base matches
+# between active Binance USDT-M perpetuals and active, non-pre-market Gate USDT
+# perpetuals. Before a flat-account deployment, the deterministic Condor routine
+# refreshes only this mapping, version, and hash. It never changes strategy,
+# capital, risk, leverage, position-mode, or venue parameters.
 id: multi-factor-statistical-arbitrage-gate
 controller_type: generic
 controller_name: multi_factor_statistical_arbitrage_controller
@@ -541,7 +532,7 @@ symbol_mappings:
   - {canonical_base: "龙虾", signal_symbol: "龙虾USDT", execution_trading_pair: "龙虾-USDT", contract_multiplier: 1, price_scale: 1}
 
 # The generator moves mappings removed from the active universe here. These
-# markets stay loaded solely to close existing positions and never receive a new target.
+# markets stay loaded solely to close legacy positions and never receive a new target.
 exit_only_mappings: []
 
 # Fixed Multi-Factor Statistical Arbitrage research parameters.
@@ -559,8 +550,6 @@ beta_window_hours: 480
 beta_min_observations: 160
 research_symbols: []
 research_universe_version: binance-usdt-perpetual-v1
-require_preloaded_research_cache: true
-
 # Four independently rebalanced sleeves are averaged into one target book.
 gross: 1.0
 beta_max_leg_ratio: 2.0

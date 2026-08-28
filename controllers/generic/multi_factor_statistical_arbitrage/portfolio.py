@@ -5,7 +5,7 @@ from typing import Dict, Iterable, Mapping, Optional
 import numpy as np
 import pandas as pd
 
-from controllers.generic.multi_factor_statistical_arbitrage.models import SleeveSpec, SleeveState
+from .models import SleeveSpec, SleeveState
 
 
 def rebalance_due(spec: SleeveSpec, close_ts: int, last_rebalance_close_ts: Optional[int]) -> bool:

@@ -2,12 +2,18 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from controllers.generic.multi_factor_statistical_arbitrage.controller import (
-    MultiFactorStatisticalArbitrageController,
-    MultiFactorStatisticalArbitrageControllerConfig,
-)
 from controllers.generic.multi_factor_statistical_arbitrage.mapping_manifest import execution_mapping_hash
-from hummingbot.core.data_type.common import MarketDict
+
+try:
+    from controllers.generic.multi_factor_statistical_arbitrage.controller import (
+        MultiFactorStatisticalArbitrageController,
+        MultiFactorStatisticalArbitrageControllerConfig,
+    )
+    from hummingbot.core.data_type.common import MarketDict
+except (ImportError, ModuleNotFoundError) as error:
+    raise unittest.SkipTest(
+        f"Controller integration tests require a compiled Hummingbot installation: {error}"
+    )
 
 
 def mapping(base: str) -> dict:
@@ -38,6 +44,10 @@ class ControllerMappingTransitionTests(unittest.TestCase):
         markets = config.update_markets(MarketDict())
 
         self.assertEqual({"BTC-USDT", "OLD-USDT"}, markets[config.execution_connector])
+
+    def test_empty_bot_filesystem_has_autonomous_cache_warmup_status(self):
+        descriptor = MultiFactorStatisticalArbitrageController._status_descriptor("RESEARCH_CACHE_WARMING")
+        self.assertEqual("info", descriptor["severity"])
 
     def test_exit_only_position_is_known_and_generates_only_a_reduction(self):
         config = self.config()

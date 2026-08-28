@@ -7,8 +7,8 @@ from typing import Dict, List, Optional
 import pandas as pd
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from controllers.generic.multi_factor_statistical_arbitrage.binance_feed import BinancePublicDataFeed, last_closed_hour
-from controllers.generic.multi_factor_statistical_arbitrage.execution import (
+from .binance_feed import BinancePublicDataFeed, last_closed_hour
+from .execution import (
     LIMIT_EXECUTION,
     MARKET_EXECUTION,
     build_delta_plan,
@@ -17,21 +17,21 @@ from controllers.generic.multi_factor_statistical_arbitrage.execution import (
     select_balanced_tranche,
     should_reprice_limit,
 )
-from controllers.generic.multi_factor_statistical_arbitrage.mapping_manifest import (
+from .mapping_manifest import (
     canonical_mappings,
     execution_mapping_hash,
     validate_mapping_transition,
 )
-from controllers.generic.multi_factor_statistical_arbitrage.models import DeltaOrder, SleeveSpec
-from controllers.generic.multi_factor_statistical_arbitrage.portfolio import (
+from .models import DeltaOrder, SleeveSpec
+from .portfolio import (
     aggregate_sleeves,
     apply_portfolio_limits,
     build_sleeve_target,
     multi_factor_alpha_score,
     rebalance_due,
 )
-from controllers.generic.multi_factor_statistical_arbitrage.signal_engine import MultiFactorSignalEngine, SignalEngineConfig
-from controllers.generic.multi_factor_statistical_arbitrage.state_store import MultiFactorStateStore
+from .signal_engine import MultiFactorSignalEngine, SignalEngineConfig
+from .state_store import MultiFactorStateStore
 from hummingbot.core.data_type.common import MarketDict, OrderType, PositionAction, PositionMode, PriceType, TradeType
 from hummingbot.core.utils.async_utils import safe_ensure_future
 from hummingbot.strategy_v2.controllers import ControllerBase, ControllerConfigBase
@@ -88,14 +88,16 @@ class MultiFactorStatisticalArbitrageControllerConfig(ControllerConfigBase):
     execution_mapping_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
     quote_asset: str = "USDT"
     symbol_mappings: List[SymbolMapping] = Field(default_factory=list)
-    # Removed mappings remain subscribed until their positions are flat and can
-    # only generate reductions.
+    # Mappings removed from the active execution universe remain subscribed
+    # until any legacy position is flat. They can only generate reductions.
     exit_only_mappings: List[SymbolMapping] = Field(default_factory=list)
     # Empty means the complete contemporaneous Binance USDT perpetual universe.
     # This remains intentionally independent from the execution mappings.
     research_symbols: List[str] = Field(default_factory=list)
     research_universe_version: str = "binance-usdt-perpetual-v1"
-    require_preloaded_research_cache: bool = True
+    # Condor deployments start with an empty bot-local filesystem. The
+    # controller builds and persists its own Binance cache before emitting a
+    # signal; no host-side bootstrap command or shared SQLite volume is needed.
     dry_run: bool = True
     leverage: int = 1
     position_mode: PositionMode = PositionMode.HEDGE
@@ -208,7 +210,7 @@ class MultiFactorStatisticalArbitrageControllerConfig(ControllerConfigBase):
 
 
 class MultiFactorStatisticalArbitrageController(ControllerBase):
-    """Multi-Factor Statistical Arbitrage controller: Binance signal data and YAML-selected perpetual execution venue."""
+    """Binance-researched statistical arbitrage executed on Gate.io perpetuals."""
 
     def __init__(self, config: MultiFactorStatisticalArbitrageControllerConfig, *args, **kwargs):
         super().__init__(config, *args, **kwargs)
@@ -229,7 +231,7 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
                 payload={
                     "schema_version": 1,
                     "severity": "info",
-                    "message": "A new immutable execution-mapping snapshot was loaded at startup.",
+                    "message": "A new versioned execution-mapping snapshot was loaded at startup.",
                     "previous_version": stored_mapping_manifest.get("version"),
                     "current_version": config.execution_mapping_version,
                     "current_hash": config.execution_mapping_hash,
@@ -338,15 +340,6 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
             return
 
         try:
-            if self.config.require_preloaded_research_cache:
-                manifest = self.store.get_json("research_universe_manifest", {})
-                if manifest.get("version") != self.config.research_universe_version:
-                    self._set_status(
-                        "RESEARCH_CACHE_NOT_READY",
-                        universe_version=self.config.research_universe_version,
-                        required_action="Run controllers.generic.multi_factor_statistical_arbitrage.bootstrap before starting the strategy.",
-                    )
-                    return
             symbols = await self._research_symbols()
 
             # Once bootstrapped, each live cycle downloads only data newer than
@@ -363,15 +356,15 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
                 symbols, history_start_ts, close_ts, self.config.min_history_hours + 1
             )
             available_symbols = sorted(set(symbols) - set(missing_history))
-            if self.config.require_preloaded_research_cache and len(available_symbols) < self.config.min_universe:
+            if len(available_symbols) < self.config.min_universe:
                 self._set_status(
-                    "RESEARCH_CACHE_INSUFFICIENT",
+                    "RESEARCH_CACHE_WARMING",
                     universe_version=self.config.research_universe_version,
                     configured_symbols=len(symbols),
                     symbols_with_complete_history=len(available_symbols),
                     symbols_missing_history=len(missing_history),
                     update_failures=len(update_errors),
-                    required_action="Refresh the research cache with the bootstrap command.",
+                    required_action="Wait for the autonomous Binance cache warm-up; no manual command is required.",
                 )
                 return
         except Exception as error:
@@ -1274,8 +1267,7 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
             "INITIALIZING": ("info", "Controller is initializing."),
             "WAIT_DATA_RETRY": ("info", "Waiting before retrying research data for the current close."),
             "NO_SYMBOL_MAPPINGS": ("error", "No execution symbol mappings are configured."),
-            "RESEARCH_CACHE_NOT_READY": ("error", "The versioned Binance research cache is not initialized."),
-            "RESEARCH_CACHE_INSUFFICIENT": ("error", "Too few symbols have complete research history."),
+            "RESEARCH_CACHE_WARMING": ("info", "The bot-local Binance research cache is warming autonomously."),
             "RESEARCH_DATA_UPDATE_FAILED": ("error", "The Binance public-data update failed."),
             "INSUFFICIENT_RESEARCH_UNIVERSE": ("warning", "Too few symbols passed the research filters."),
             "SIGNAL_ERROR": ("error", "The multi-factor signal calculation failed."),

@@ -4,7 +4,7 @@ from typing import Iterable, Optional
 
 import aiohttp
 
-from controllers.generic.multi_factor_statistical_arbitrage.state_store import MultiFactorStateStore
+from .state_store import MultiFactorStateStore
 
 
 class BinancePublicDataFeed:

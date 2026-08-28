@@ -1,50 +1,13 @@
-/.claude
-
-# Python
 __pycache__/
 *.py[cod]
-*$py.class
-*.so
-.Python
-
-# Virtual environments
-.venv/
-venv/
-env/
-ENV/
-
-# Distribution / packaging
-build/
-dist/
-*.egg-info/
-.eggs/
-
-# Environment variables / secrets
-.env
-.env.*
-*.key
-*.pem
-
-# Testing / coverage
-.pytest_cache/
-.coverage
-htmlcov/
-.tox/
-
-# Type checking / linting caches
-.mypy_cache/
-.ruff_cache/
-
-# IDE / editor
-.vscode/
-.idea/
-*.swp
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Logs and local data
+*.sqlite
+*.sqlite3
+*.db
 *.log
-logs/
+.env
+.DS_Store
+.pytest_cache/
+.venv/
 data/
+logs/
+claude

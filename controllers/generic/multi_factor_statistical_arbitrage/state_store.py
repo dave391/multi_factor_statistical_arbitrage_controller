@@ -5,7 +5,7 @@ from typing import Dict, Iterable, Optional
 
 import pandas as pd
 
-from controllers.generic.multi_factor_statistical_arbitrage.models import SleeveState
+from .models import SleeveState
 
 
 class MultiFactorStateStore:

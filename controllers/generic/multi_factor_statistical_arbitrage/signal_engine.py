@@ -4,7 +4,7 @@ from typing import Optional, Tuple
 import numpy as np
 import pandas as pd
 
-from controllers.generic.multi_factor_statistical_arbitrage.models import SignalSnapshot
+from .models import SignalSnapshot
 
 
 @dataclass

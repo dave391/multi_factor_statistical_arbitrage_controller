@@ -1,7 +1,7 @@
 from decimal import Decimal
 from typing import Iterable, Mapping
 
-from controllers.generic.multi_factor_statistical_arbitrage.models import DeltaOrder
+from .models import DeltaOrder
 
 
 LIMIT_EXECUTION = "LIMIT"

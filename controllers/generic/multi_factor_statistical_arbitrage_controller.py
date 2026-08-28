@@ -1,6 +1,6 @@
 """Conventional Hummingbot V2 entry point for Multi-Factor Statistical Arbitrage."""
 
-from controllers.generic.multi_factor_statistical_arbitrage.controller import (
+from .multi_factor_statistical_arbitrage.controller import (
     MultiFactorStatisticalArbitrageController as _MultiFactorStatisticalArbitrageController,
     MultiFactorStatisticalArbitrageControllerConfig as _MultiFactorStatisticalArbitrageControllerConfig,
 )
