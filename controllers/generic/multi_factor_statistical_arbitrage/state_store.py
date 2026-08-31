@@ -73,6 +73,37 @@ class MultiFactorStateStore:
                 (key, payload),
             )
 
+    def advance_continuity_token(self, current_token: str, expected_previous_token: str = "") -> dict:
+        """Verify that a restart reopened the expected SQLite state generation.
+
+        A normal restart accepts the current token already stored in the database.
+        A controlled universe rollover accepts the explicitly declared previous
+        token and advances it to the new token. A missing or unrelated token fails
+        closed so the controller cannot act on positions with unknown strategy state.
+        """
+        stored_token = self.get_json("state_continuity_token")
+        if stored_token is None and not expected_previous_token:
+            status = "INITIALIZED"
+            verified = True
+        elif stored_token == current_token:
+            status = "RESUMED"
+            verified = True
+        elif expected_previous_token and stored_token == expected_previous_token:
+            status = "ROLLOVER_RECOVERED"
+            verified = True
+        else:
+            status = "FAILED"
+            verified = False
+        if verified:
+            self.set_json("state_continuity_token", current_token)
+        return {
+            "verified": verified,
+            "status": status,
+            "stored_token": stored_token,
+            "current_token": current_token,
+            "expected_previous_token": expected_previous_token,
+        }
+
     def load_sleeve(self, name: str) -> SleeveState:
         with self._connect() as connection:
             row = connection.execute("SELECT payload FROM sleeve_state WHERE name = ?", (name,)).fetchone()

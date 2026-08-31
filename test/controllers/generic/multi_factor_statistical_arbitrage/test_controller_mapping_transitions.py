@@ -49,6 +49,22 @@ class ControllerMappingTransitionTests(unittest.TestCase):
         descriptor = MultiFactorStatisticalArbitrageController._status_descriptor("RESEARCH_CACHE_WARMING")
         self.assertEqual("info", descriptor["severity"])
 
+    def test_fixed_capital_uses_configured_budget_or_lower_account_nav(self):
+        controller = object.__new__(MultiFactorStatisticalArbitrageController)
+        controller.config = SimpleNamespace(capital_mode="fixed", dry_run=False, total_amount_quote=800)
+        self.assertEqual(800, controller._allocation_nav(1200))
+        self.assertEqual(500, controller._allocation_nav(500))
+
+    def test_account_nav_mode_compounds_full_live_nav(self):
+        controller = object.__new__(MultiFactorStatisticalArbitrageController)
+        controller.config = SimpleNamespace(capital_mode="account_nav", dry_run=False, total_amount_quote=800)
+        self.assertEqual(1200, controller._allocation_nav(1200))
+
+    def test_dry_run_keeps_configured_paper_nav_in_account_nav_mode(self):
+        controller = object.__new__(MultiFactorStatisticalArbitrageController)
+        controller.config = SimpleNamespace(capital_mode="account_nav", dry_run=True, total_amount_quote=800)
+        self.assertEqual(800, controller._allocation_nav(1200))
+
     def test_exit_only_position_is_known_and_generates_only_a_reduction(self):
         config = self.config()
         connector = MagicMock()

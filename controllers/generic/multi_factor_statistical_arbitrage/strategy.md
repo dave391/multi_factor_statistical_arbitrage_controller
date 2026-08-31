@@ -40,6 +40,9 @@ or degraded execution liquidity.
 
 ## Risk and execution
 
+- Capital mode is selected at launch: `fixed` uses
+  `min(account NAV, total_amount_quote)`; `account_nav` compounds the full live
+  NAV and requires an account dedicated exclusively to this strategy.
 - Minimum research history: 2,160 hourly observations.
 - Minimum research universe: 30 contracts.
 - Minimum median daily quote volume: 5,000,000 USD over 30 days.
@@ -66,18 +69,20 @@ take priority over openings.
 
 The submitted Gate YAML contains the exact Multi-Factor Statistical Arbitrage
 parameters, four sleeve definitions, and a bootstrap Gate mapping snapshot.
-Before a flat-account launch, Condor refreshes the mapping from the current exact
-Binance/Gate contract intersection and saves a new content hash.
+Before launch and once every 24 hours while active, Condor refreshes the mapping
+from the current exact Binance/Gate contract intersection and saves a new content
+hash when it changes.
 Contract names, multipliers, position mode, and supported order type remain
 configuration concerns. Research and signal code contains no execution-venue
 symbol tables or connector-specific branches.
 
 ## Operational requirements
 
-The Condor agent runs a deterministic Gate launch preflight and deploys the
-approved controller config only when it returns `READY` or `READY_RECOVERY`.
-With a flat account, the routine refreshes the mapping; with open positions it
-preserves the installed mapping for safe reconciliation. The controller warms
+The Condor agent runs a deterministic Gate preflight and deploys the approved
+controller config only when it returns `READY` or `READY_RECOVERY`. While active,
+it audits the universe daily. A changed mapping triggers a stop/start inside the
+same container: orders are cancelled, open positions and SQLite are preserved,
+and removed held instruments become exit-only. The controller warms
 its Binance research cache autonomously inside the bot container, then updates
 it at every closed UTC hour and persists sleeve state, targets, execution
 progress, risk state, and telemetry in SQLite. Processing the same hourly close

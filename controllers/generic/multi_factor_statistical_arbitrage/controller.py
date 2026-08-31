@@ -2,7 +2,7 @@ import json
 import time
 from dataclasses import replace
 from decimal import Decimal
-from typing import Dict, List, Optional
+from typing import Dict, List, Literal, Optional
 
 import pandas as pd
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -12,6 +12,7 @@ from .execution import (
     LIMIT_EXECUTION,
     MARKET_EXECUTION,
     build_delta_plan,
+    capital_allocation_nav,
     execution_mode,
     hard_exit_symbols,
     select_balanced_tranche,
@@ -87,6 +88,19 @@ class MultiFactorStatisticalArbitrageControllerConfig(ControllerConfigBase):
     execution_mapping_version: str = Field(min_length=1)
     execution_mapping_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
     quote_asset: str = "USDT"
+    capital_mode: Literal["fixed", "account_nav"] = Field(
+        default="fixed",
+        description=(
+            "Capital sizing mode. 'fixed' uses the smaller of account NAV and "
+            "total_amount_quote. 'account_nav' compounds on the full account NAV and "
+            "requires an account dedicated exclusively to this strategy."
+        ),
+        json_schema_extra={
+            "prompt": "Capital mode (fixed or account_nav; account_nav requires a dedicated account): ",
+            "prompt_on_new": True,
+            "is_updatable": False,
+        },
+    )
     symbol_mappings: List[SymbolMapping] = Field(default_factory=list)
     # Mappings removed from the active execution universe remain subscribed
     # until any legacy position is flat. They can only generate reductions.
@@ -142,6 +156,11 @@ class MultiFactorStatisticalArbitrageControllerConfig(ControllerConfigBase):
     reset_kill_switch: bool = False
 
     state_db_path: str = "data/multi_factor_statistical_arbitrage_state.sqlite"
+    # Condor advances this token during a controlled same-container rollover.
+    # The controller refuses to act if SQLite does not contain either this token
+    # or the explicitly expected previous generation.
+    state_continuity_token: str = Field(default="mfsa-state-bootstrap-v1", min_length=1)
+    expected_previous_state_continuity_token: str = ""
     data_request_timeout_seconds: float = 20.0
     data_request_concurrency: int = 8
 
@@ -171,6 +190,8 @@ class MultiFactorStatisticalArbitrageControllerConfig(ControllerConfigBase):
             raise ValueError("Multi-Factor Statistical Arbitrage preset requires the exact A/B/C/D sleeve definitions")
         if self.min_history_hours < 2160:
             raise ValueError("Multi-Factor Statistical Arbitrage requires at least 2,160 hours of history")
+        if self.total_amount_quote <= 0:
+            raise ValueError("total_amount_quote must be positive")
         if self.leverage != 1:
             raise ValueError("Multi-Factor Statistical Arbitrage deployment leverage is fixed at 1")
         if any(sleeve.rebalance_hours not in {12, 24} for sleeve in self.sleeves):
@@ -216,6 +237,10 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
         super().__init__(config, *args, **kwargs)
         self.config = config
         self.store = MultiFactorStateStore(config.state_db_path)
+        self._state_continuity = self.store.advance_continuity_token(
+            current_token=config.state_continuity_token,
+            expected_previous_token=config.expected_previous_state_continuity_token,
+        )
         mapping_manifest = {
             "version": config.execution_mapping_version,
             "hash": config.execution_mapping_hash,
@@ -238,6 +263,23 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
                 },
             )
         self.store.set_json("execution_mapping_manifest", mapping_manifest)
+        if config.capital_mode == "account_nav":
+            self.store.log_event(
+                event_ts=int(time.time()),
+                event_type="ACCOUNT_NAV_CAPITAL_MODE_WARNING",
+                payload={
+                    "schema_version": 1,
+                    "severity": "warning",
+                    "message": (
+                        "Full account NAV sizing is enabled. This mode compounds gains and losses "
+                        "and requires an account dedicated exclusively to this strategy."
+                    ),
+                    "required_action": (
+                        "Do not run other strategies, manual positions, deposits, or withdrawals "
+                        "on this account while account_nav mode is active."
+                    ),
+                },
+            )
         self.feed = BinancePublicDataFeed(
             store=self.store,
             request_timeout=config.data_request_timeout_seconds,
@@ -320,6 +362,19 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
         self._latest_close_ts = close_ts
         self._pending_orders = []
         self._record_executor_telemetry(now)
+
+        if not self._state_continuity["verified"]:
+            self._set_status(
+                "STATE_CONTINUITY_FAILED",
+                continuity_status=self._state_continuity["status"],
+                expected_previous_token=self._state_continuity["expected_previous_token"],
+                observed_token=self._state_continuity["stored_token"],
+                required_action=(
+                    "Restore the previous SQLite state database or perform an explicit account-recovery procedure. "
+                    "The controller will not create, modify, or close positions automatically."
+                ),
+            )
+            return
 
         if close_ts == self._last_completed_close_ts:
             self._refresh_execution_plan(now)
@@ -517,7 +572,7 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
 
         self._target_weights = target
         self.store.set_json("target_weights", target)
-        allocation_nav = min(nav, float(self.config.total_amount_quote))
+        allocation_nav = self._allocation_nav(nav)
         plan_symbols = sorted(set(target) | set(self._actual_quantities()))
         _, plan_prices = self._execution_executable_universe(plan_symbols)
         plan_prices = self._close_reference_prices(plan_symbols, plan_prices)
@@ -551,6 +606,7 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
                 "beta_fallback_sleeves": beta_fallback_sleeves,
                 "nav": nav,
                 "allocation_nav": allocation_nav,
+                "capital_mode": self.config.capital_mode,
                 "peak_nav": peak_nav,
                 "drawdown": drawdown,
                 "target_weights": target,
@@ -570,6 +626,8 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
             "target_count": len(target),
             "planned_orders": len(self._pending_orders),
             "nav": nav,
+            "allocation_nav": allocation_nav,
+            "capital_mode": self.config.capital_mode,
             "drawdown": drawdown,
             "funding_fallback": snapshot.funding_fallback,
             "execution_coverage": self._execution_coverage,
@@ -577,6 +635,9 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
 
     def determine_executor_actions(self) -> List[ExecutorAction]:
         if self.config.dry_run:
+            return []
+        if not self._state_continuity["verified"]:
+            self._set_status("STATE_CONTINUITY_FAILED")
             return []
         if self._has_unknown_position():
             self._set_status("UNKNOWN_POSITION")
@@ -881,6 +942,15 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
         available = float(connector.get_available_balance(self.config.quote_asset))
         return nav, available
 
+    def _allocation_nav(self, account_nav: float) -> float:
+        """Return the NAV used to size targets under the configured capital policy."""
+        return capital_allocation_nav(
+            account_nav=account_nav,
+            fixed_budget=float(self.config.total_amount_quote),
+            capital_mode=self.config.capital_mode,
+            dry_run=self.config.dry_run,
+        )
+
     def _actual_quantities(self) -> Dict[str, float]:
         connector = self.market_data_provider.get_connector(self.config.execution_connector)
         pair_to_symbol = {
@@ -941,7 +1011,7 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
         emergency_target = {
             symbol: weight for symbol, weight in self._target_weights.items() if symbol not in self._hard_exit_symbols
         }
-        plan = self._build_execution_plan(emergency_target, prices, min(nav, float(self.config.total_amount_quote)))
+        plan = self._build_execution_plan(emergency_target, prices, self._allocation_nav(nav))
         self._pending_orders = [
             order for order in plan if order.symbol in self._hard_exit_symbols and order.reduce_only
         ]
@@ -999,7 +1069,7 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
             if symbol not in self._hard_exit_symbols
         }
         prices = self._close_reference_prices(symbols, prices)
-        allocation_nav = min(nav, float(self.config.total_amount_quote))
+        allocation_nav = self._allocation_nav(nav)
         self._pending_orders = self._build_execution_plan(risk_target, prices, allocation_nav)
         signal_stale = now - (self._latest_close_ts or 0) > self.config.max_signal_age_seconds
         if signal_stale:
@@ -1012,6 +1082,8 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
                 "planned_orders": len(self._pending_orders),
                 "target_count": len(self._target_weights),
                 "nav": nav,
+                "allocation_nav": allocation_nav,
+                "capital_mode": self.config.capital_mode,
                 "drawdown": drawdown,
             }
         )
@@ -1268,6 +1340,10 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
             "WAIT_DATA_RETRY": ("info", "Waiting before retrying research data for the current close."),
             "NO_SYMBOL_MAPPINGS": ("error", "No execution symbol mappings are configured."),
             "RESEARCH_CACHE_WARMING": ("info", "The bot-local Binance research cache is warming autonomously."),
+            "STATE_CONTINUITY_FAILED": (
+                "critical",
+                "The expected SQLite strategy state was not recovered; all automatic actions are blocked.",
+            ),
             "RESEARCH_DATA_UPDATE_FAILED": ("error", "The Binance public-data update failed."),
             "INSUFFICIENT_RESEARCH_UNIVERSE": ("warning", "Too few symbols passed the research filters."),
             "SIGNAL_ERROR": ("error", "The multi-factor signal calculation failed."),
@@ -1317,6 +1393,8 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
         return [
             f"=== Multi-Factor Statistical Arbitrage | Binance signal -> {self.config.execution_connector} execution ===",
             f"Mode: {'DRY RUN' if self.config.dry_run else 'LIVE'} | Status: {data.get('status', self._last_status)}",
+            f"State continuity: {self._state_continuity.get('status', 'UNKNOWN')} | "
+            f"Verified: {self._state_continuity.get('verified', False)}",
             f"Signal close: {close_label}",
             f"Research universe: {data.get('universe_size', 0)} | "
             f"Executable: {data.get('executable_universe_size', 0)}",
@@ -1325,16 +1403,20 @@ class MultiFactorStatisticalArbitrageController(ControllerBase):
             f"Fresh books: {self._execution_coverage.get('fresh_execution_books', 0)}",
             f"Target assets: {data.get('target_count', 0)} | Pending deltas: {data.get('planned_orders', 0)}",
             f"NAV: {data.get('nav', 0):.2f} {self.config.quote_asset} | Drawdown: {data.get('drawdown', 0):.2%}",
+            f"Capital mode: {self.config.capital_mode} | "
+            f"Allocation NAV: {data.get('allocation_nav', 0):.2f} {self.config.quote_asset}",
         ]
 
     def get_custom_info(self) -> dict:
         return {
             "status": self._last_status,
             "dry_run": self.config.dry_run,
+            "capital_mode": self.config.capital_mode,
             "close_ts": self._latest_close_ts,
             "target_count": len(self._target_weights),
             "planned_orders": len(self._pending_orders),
             "execution_coverage": self._execution_coverage,
+            "state_continuity": self._state_continuity,
         }
 
     def on_stop(self):

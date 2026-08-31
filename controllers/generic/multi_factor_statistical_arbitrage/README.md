@@ -21,9 +21,11 @@ testable modules:
 
 This controller is deployed by the Condor strategy
 `multi_factor_statistical_arbitrage.gate` after the deterministic
-`gate_launch_preflight` routine returns `READY` or `READY_RECOVERY`. On a flat
-account the routine refreshes only the ticker mapping, version, and content hash.
-The venue, model parameters, leverage, capital, and risk settings remain fixed.
+`gate_universe_manager` returns `READY` or `READY_RECOVERY` before deployment.
+While the bot is active it audits the catalogs every 24 hours and applies a
+changed mapping through a same-container rollover. Orders are cancelled,
+positions and SQLite state are preserved, and the venue, model parameters,
+leverage, selected capital policy, and risk settings remain fixed after launch.
 
 No V2 launcher YAML or manual bootstrap command is required. The controller
 warms its versioned Binance cache inside its bot container and emits
@@ -47,8 +49,12 @@ unit tests cannot certify it.
 
 Set `dry_run: true` to calculate signals, targets, and quantized order plans without
 creating executors or changing account leverage/position mode. Dry-run sizing uses
-`total_amount_quote` as paper NAV. Set `dry_run: false` only after validating the
-account, mappings, order type, and position mode.
+`total_amount_quote` as paper NAV in both capital modes. In live operation,
+`capital_mode: fixed` allocates `min(account NAV, total_amount_quote)`, while
+`capital_mode: account_nav` allocates and compounds the full account NAV.
+`account_nav` emits a startup warning and requires an account dedicated solely to
+this strategy: other activity changes allocation and drawdown. Set `dry_run:
+false` only after validating the account, mappings, order type, and position mode.
 
 ## Tests
 
@@ -56,7 +62,7 @@ From the Hummingbot repository root, run:
 
 ```bash
 pytest -q test/controllers/generic/multi_factor_statistical_arbitrage
-pytest -q test/condor/test_gate_launch_preflight.py
+pytest -q test/condor/test_gate_universe_manager.py
 ```
 
 The suite covers market-data boundaries, mapping integrity and transitions,
@@ -82,6 +88,10 @@ The kill switch is persistent. After investigating its cause, set
 `reset_kill_switch: true` for one controlled restart and immediately return it to
 `false`.
 
+Condor also advances a state-continuity token during each universe rollover. If
+the controller does not reopen the expected SQLite generation, it emits
+`STATE_CONTINUITY_FAILED` and blocks every automatic order, including reductions.
+
 ## Telemetry
 
 Telemetry is stored in the SQLite `telemetry` table. Every status payload contains
@@ -90,6 +100,8 @@ include a `required_action`. Repeated identical status callbacks are deduplicate
 
 Principal events:
 
+- `ACCOUNT_NAV_CAPITAL_MODE_WARNING`: full-NAV compounding is active and the
+  account must be dedicated to this strategy;
 - `TARGET_READY`: signal timestamps, funding diagnostics, target weights, venue
   basis, planned deltas, mapping coverage, and a compact portfolio summary;
 - `ORDERS_SUBMITTED`: counts of create/cancel actions sent to executors;

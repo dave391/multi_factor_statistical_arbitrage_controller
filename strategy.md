@@ -37,10 +37,10 @@ least 2,160 hourly observations and a 30-day median daily quote volume of at
 least 5,000,000 USD. At least 30 research instruments must remain eligible.
 
 Execution is fixed to active, direct, non-pre-market Gate.io USDT perpetuals.
-Before a flat-account launch, the Condor routine refreshes the one-to-one exact
-base-symbol intersection between Binance and Gate. Prefixed-token equivalence is
-never inferred. Research eligibility remains independent from venue eligibility;
-only instruments satisfying both can receive new exposure.
+Before launch and every 24 hours afterward, the Condor routine refreshes the
+one-to-one exact base-symbol intersection between Binance and Gate. Prefixed-token
+equivalence is never inferred. Research eligibility remains independent from
+venue eligibility; only instruments satisfying both can receive new exposure.
 
 The strategy is best suited to broad, liquid markets with reliable cross-venue
 price linkage and temporary relative-value dislocations. It is not intended for
@@ -51,8 +51,13 @@ execution conditions.
 
 - `execution_connector`: fixed to `gate_io_perpetual`.
 - `symbol_mappings`: exact Binance signal symbol to Gate trading-pair mappings,
-  refreshed by Condor before a flat launch.
-- `total_amount_quote`: 800 units of quote capital.
+  refreshed before launch and audited every 24 hours.
+- `capital_mode`: `fixed` uses the smaller of account NAV and
+  `total_amount_quote`; `account_nav` uses the full live NAV and compounds.
+- `total_amount_quote`: configurable fixed budget and dry-run paper NAV (800 by
+  default).
+- **Account warning:** `account_nav` assumes an account dedicated exclusively to
+  this strategy; other activity changes sizing and drawdown measurements.
 - `dry_run`: when true, computes signals and order plans without creating
   executors or changing account settings.
 - `leverage`: fixed to 1.
@@ -71,6 +76,8 @@ execution conditions.
 - `limit_refresh_seconds`, `opening_execution_deadline_seconds`,
   `opening_market_fallback`: limit refresh and bounded fallback controls.
 - `state_db_path`: SQLite research cache, state, watermarks, and telemetry.
+- `state_continuity_token`, `expected_previous_state_continuity_token`: prove
+  that a same-container rollover reopened the expected SQLite generation.
 
 ## Risk and execution
 
@@ -110,12 +117,14 @@ venue basis, fills, fees, slippage, risk status, and Gate economic snapshots.
 
 ## Autonomous operation
 
-Condor decides when the controller may launch; it does not trade. On a flat
-account it refreshes the exact ticker intersection, validates collateral and the
-fixed deployment contract, and deploys after `READY`. If positions already exist,
-it preserves the installed mapping and returns `READY_RECOVERY` so Hummingbot can
-reconcile them safely. Once active, Condor monitors the process while Hummingbot
-owns all deterministic research, portfolio, risk, and execution decisions.
+Condor decides when the controller may launch; it does not trade. Before the
+initial deployment it refreshes the exact ticker intersection and validates the
+fixed contract. While active, it audits the universe once every 24 hours. A
+change triggers an immediate stop/start of the strategy inside the same container:
+orders are cancelled, positions remain on Gate, SQLite remains mounted, and the
+new mapping is loaded. Active-universe positions continue toward their persisted
+targets; removed held instruments become exit-only hard exits. Hummingbot owns
+all deterministic research, portfolio, risk, and execution decisions.
 
 ## Validation and limitations
 

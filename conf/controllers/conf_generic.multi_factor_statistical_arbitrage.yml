@@ -13,13 +13,21 @@
 #
 # This supplied mapping is an offline bootstrap snapshot of exact-base matches
 # between active Binance USDT-M perpetuals and active, non-pre-market Gate USDT
-# perpetuals. Before a flat-account deployment, the deterministic Condor routine
-# refreshes only this mapping, version, and hash. It never changes strategy,
-# capital, risk, leverage, position-mode, or venue parameters.
+# perpetuals. Condor refreshes it before deployment and audits it every 24 hours.
+# A changed catalog is applied by stopping and starting the strategy in the same
+# container, preserving positions and SQLite state. The routine never changes
+# strategy, capital mode, capital budget, risk, leverage, position-mode, or
+# venue parameters selected before launch.
 id: multi-factor-statistical-arbitrage-gate
 controller_type: generic
 controller_name: multi_factor_statistical_arbitrage_controller
-total_amount_quote: '800'
+# In fixed mode the controller allocates the smaller of live account NAV and
+# total_amount_quote. In account_nav mode it uses the complete live NAV and
+# compounds gains and losses. WARNING: account_nav requires a Gate account
+# dedicated exclusively to this strategy; other activity changes allocation
+# and drawdown measurements.
+capital_mode: fixed  # fixed | account_nav
+total_amount_quote: '800'  # configurable; paper NAV in dry_run
 manual_kill_switch: false
 initial_positions: []
 
@@ -584,5 +592,7 @@ max_pair_imbalance_notional_usd: 5.0
 execution_book_staleness_seconds: 10
 
 state_db_path: data/multi_factor_statistical_arbitrage_gate_state.sqlite
+state_continuity_token: mfsa-state-bootstrap-v1
+expected_previous_state_continuity_token: ''
 data_request_timeout_seconds: 20.0
 data_request_concurrency: 30

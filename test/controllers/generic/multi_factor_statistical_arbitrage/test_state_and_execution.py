@@ -7,6 +7,7 @@ from controllers.generic.multi_factor_statistical_arbitrage.execution import (
     MARKET_EXECUTION,
     SKIP_EXECUTION,
     build_delta_plan,
+    capital_allocation_nav,
     execution_mode,
     hard_exit_symbols,
     select_balanced_tranche,
@@ -17,6 +18,37 @@ from controllers.generic.multi_factor_statistical_arbitrage.state_store import M
 
 
 class StateAndExecutionTests(unittest.TestCase):
+    def test_fixed_capital_uses_budget_or_lower_account_nav(self):
+        self.assertEqual(800, capital_allocation_nav(1200, 800, "fixed", False))
+        self.assertEqual(500, capital_allocation_nav(500, 800, "fixed", False))
+
+    def test_account_nav_compounds_live_but_uses_paper_budget_in_dry_run(self):
+        self.assertEqual(1200, capital_allocation_nav(1200, 800, "account_nav", False))
+        self.assertEqual(800, capital_allocation_nav(1200, 800, "account_nav", True))
+
+    def test_state_continuity_accepts_same_container_rollover(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = MultiFactorStateStore(str(Path(directory) / "state.sqlite"))
+
+            first = store.advance_continuity_token("generation-1")
+            rollover = store.advance_continuity_token("generation-2", "generation-1")
+            normal_restart = store.advance_continuity_token("generation-2", "generation-1")
+
+            self.assertEqual("INITIALIZED", first["status"])
+            self.assertEqual("ROLLOVER_RECOVERED", rollover["status"])
+            self.assertEqual("RESUMED", normal_restart["status"])
+            self.assertTrue(all(result["verified"] for result in (first, rollover, normal_restart)))
+
+    def test_state_continuity_fails_closed_when_database_is_replaced(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = MultiFactorStateStore(str(Path(directory) / "replacement.sqlite"))
+
+            result = store.advance_continuity_token("generation-2", "generation-1")
+
+            self.assertFalse(result["verified"])
+            self.assertEqual("FAILED", result["status"])
+            self.assertIsNone(store.get_json("state_continuity_token"))
+
     def test_state_and_market_data_round_trip(self):
         with tempfile.TemporaryDirectory() as directory:
             store = MultiFactorStateStore(str(Path(directory) / "state.sqlite"))

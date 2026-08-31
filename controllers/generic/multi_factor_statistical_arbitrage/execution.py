@@ -9,6 +9,15 @@ MARKET_EXECUTION = "MARKET"
 SKIP_EXECUTION = "SKIP"
 
 
+def capital_allocation_nav(
+    account_nav: float, fixed_budget: float, capital_mode: str, dry_run: bool
+) -> float:
+    """Resolve target-sizing NAV without depending on connector or controller state."""
+    if capital_mode == "account_nav" and not dry_run:
+        return max(0.0, float(account_nav))
+    return max(0.0, min(float(account_nav), float(fixed_budget)))
+
+
 def build_delta_plan(
     target_weights: Mapping[str, float],
     symbol_to_pair: Mapping[str, str],
